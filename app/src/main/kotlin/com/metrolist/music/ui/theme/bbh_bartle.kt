@@ -1,10 +1,10 @@
 package com.metrolist.music.ui.theme
 
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import com.metrolist.music.R
 
-val bbh_bartle = FontFamily(
-    Font(R.font.bbh_bartle_regular, FontWeight.Normal)
-)
+/**
+ * Single source of truth for the display face is [bbhBartle] in Font.kt.
+ * This alias only exists so older call sites keep compiling.
+ */
+@Deprecated("Use bbhBartle instead", ReplaceWith("bbhBartle"))
+val bbh_bartle: FontFamily get() = bbhBartle
