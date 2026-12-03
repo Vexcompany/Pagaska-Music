@@ -1,5 +1,6 @@
 package com.metrolist.music.playback.audio
 
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -35,6 +36,18 @@ class VolumeNormalizationAudioProcessor : AudioProcessor {
     @Volatile
     private var currentGain: GainState = GainState(0, 1.0)
 
+    // Destination gain set by setTargetGain(). currentGain ramps toward it
+    // over RAMP_DURATION_MS instead of jumping, so a song-to-song gain
+    // change (or a wrong gain) never produces an instant volume jump.
+    @Volatile
+    private var targetGain: GainState = GainState(0, 1.0)
+
+    @Volatile
+    private var rampStartLinearGain: Double = 1.0
+
+    @Volatile
+    private var rampStartMs: Long = 0L
+
     companion object {
         private const val TAG = "VolumeNormalizationProcessor"
 
@@ -46,6 +59,7 @@ class VolumeNormalizationAudioProcessor : AudioProcessor {
         // earlier normalization implementation and avoids the custom processor
         // making normalized playback noticeably quieter than YouTube.
         private const val NORMALIZATION_MAKEUP_GAIN_MB = 400
+        private const val RAMP_DURATION_MS = 1000L
         private const val MIN_GAIN_MB = -1000
         private const val MAX_GAIN_MB = 1000
 
@@ -58,13 +72,33 @@ class VolumeNormalizationAudioProcessor : AudioProcessor {
             (gainMb + NORMALIZATION_MAKEUP_GAIN_MB)
                 .coerceIn(MIN_GAIN_MB, MAX_GAIN_MB)
 
-        if (currentGain.targetGainMb != compensatedGainMb) {
+        if (targetGain.targetGainMb != compensatedGainMb) {
             val linearGain = 10.0.pow(compensatedGainMb / 2000.0)
-            currentGain = GainState(compensatedGainMb, linearGain)
+            rampStartLinearGain = currentGain.linearGain
+            rampStartMs = SystemClock.elapsedRealtime()
+            targetGain = GainState(compensatedGainMb, linearGain)
             Timber.tag(TAG).d(
                 "Target gain set to $gainMb mB; makeup=$NORMALIZATION_MAKEUP_GAIN_MB mB; effective=$compensatedGainMb mB (linear=$linearGain)",
             )
         }
+    }
+
+    /**
+     * Moves [currentGain] toward [targetGain] over [RAMP_DURATION_MS].
+     * Called once per input buffer on the audio thread.
+     */
+    private fun advanceGain(): GainState {
+        val target = targetGain
+        val current = currentGain
+        if (current.linearGain == target.linearGain) return current
+        val elapsedMs = SystemClock.elapsedRealtime() - rampStartMs
+        val progress = (elapsedMs.toDouble() / RAMP_DURATION_MS).coerceIn(0.0, 1.0)
+        // Smoothstep: ease in and out instead of a linear jump.
+        val eased = progress * progress * (3.0 - 2.0 * progress)
+        val linear = rampStartLinearGain + (target.linearGain - rampStartLinearGain) * eased
+        val advanced = GainState(target.targetGainMb, linear)
+        currentGain = advanced
+        return advanced
     }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -89,8 +123,8 @@ class VolumeNormalizationAudioProcessor : AudioProcessor {
     override fun isActive(): Boolean = isActive
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        val gain = currentGain
-        val applyGain = enabled && gain.targetGainMb != 0
+        val gain = advanceGain()
+        val applyGain = enabled && gain.linearGain != 1.0
 
         val inputSize = inputBuffer.remaining()
         if (inputSize == 0) return
