@@ -17,6 +17,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -33,12 +34,15 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.target
 import com.metrolist.music.MainActivity
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.constants.PagaskaIslandEnabledKey
 import com.metrolist.music.constants.PagaskaIslandPositionKey
 import com.metrolist.music.utils.dataStore
@@ -149,6 +153,20 @@ internal class PagaskaIslandController(
         }
     }
 
+    /**
+     * The island is a floating sticker: its yellow card, white faces and ink
+     * outlines stay the same in light and dark mode, expressed here through
+     * the shared palette tokens instead of hardcoded colors.
+     */
+    private val neoCorner: Int
+        get() = NeoBrutalismMetrics.Corner.value.toInt()
+
+    private val islandPanel: Int
+        get() = NeoBrutalismPalette.Panel.toArgb()
+
+    private val islandInk: Int
+        get() = NeoBrutalismPalette.Ink.toArgb()
+
     private fun dp(value: Int): Int =
         (value * context.resources.displayMetrics.density).roundToInt()
 
@@ -223,14 +241,14 @@ internal class PagaskaIslandController(
         val shell = FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
-            background = roundedRect(Color.BLACK, 8, Color.BLACK, 0)
+            background = roundedRect(islandInk, neoCorner, islandInk, 0)
         }
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(9), dp(8), dp(9), dp(8))
-            background = roundedRect(Color.rgb(245, 232, 75), 8, Color.BLACK, 3)
+            background = roundedRect(NeoBrutalismPalette.Yellow.toArgb(), neoCorner, islandInk, 3)
         }
         islandCard = card
         shell.addView(
@@ -249,7 +267,7 @@ internal class PagaskaIslandController(
         val cover = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageResource(android.R.drawable.ic_media_play)
-            background = roundedRect(Color.WHITE, 5, Color.BLACK, 2)
+            background = roundedRect(islandPanel, neoCorner, islandInk, 2)
             clipToOutline = true
             contentDescription = "Sampul album"
         }
@@ -266,7 +284,7 @@ internal class PagaskaIslandController(
             textSize = 11f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(Color.BLACK)
+            setTextColor(islandInk)
             typeface = Typeface.DEFAULT_BOLD
         }
         artistView = TextView(context).apply {
@@ -325,9 +343,9 @@ internal class PagaskaIslandController(
 
         progressView = SeekBar(context).apply {
             max = 1000
-            progressTintList = ColorStateList.valueOf(Color.BLACK)
+            progressTintList = ColorStateList.valueOf(islandInk)
             progressBackgroundTintList = ColorStateList.valueOf(Color.argb(90, 0, 0, 0))
-            thumbTintList = ColorStateList.valueOf(Color.BLACK)
+            thumbTintList = ColorStateList.valueOf(islandInk)
             setPadding(0, 0, 0, 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
@@ -407,7 +425,7 @@ internal class PagaskaIslandController(
 
     private fun showIslandCard() {
         animateOverlayChange()
-        root?.background = roundedRect(Color.BLACK, 8, Color.BLACK, 0)
+        root?.background = roundedRect(islandInk, neoCorner, islandInk, 0)
         islandCard?.visibility = View.VISIBLE
         bubbleView?.visibility = View.GONE
         root?.post { root?.let { view -> params?.let { runCatching { windowManager.updateViewLayout(view, it) } } } }
@@ -434,14 +452,14 @@ internal class PagaskaIslandController(
             return
         }
         val bubble = FrameLayout(context).apply {
-            background = roundedRect(Color.rgb(245, 232, 75), 50, Color.BLACK, 3)
+            background = roundedRect(NeoBrutalismPalette.Yellow.toArgb(), 50, islandInk, 3)
             elevation = 0f
             val art = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setImageResource(android.R.drawable.ic_media_play)
                 contentDescription = "Pagaska Island, ketuk untuk membuka kontrol musik"
                 clipToOutline = true
-                background = roundedRect(Color.WHITE, 50, Color.BLACK, 1)
+                background = roundedRect(islandPanel, 50, islandInk, 1)
             }
             bubbleCoverView = art
             coverUrl?.takeIf(String::isNotBlank)?.let { url ->
@@ -577,7 +595,7 @@ internal class PagaskaIslandController(
     private fun timeLabel(value: String) = TextView(context).apply {
         text = value
         textSize = 9f
-        setTextColor(Color.BLACK)
+        setTextColor(islandInk)
         typeface = Typeface.MONOSPACE
     }
 
@@ -600,12 +618,44 @@ internal class PagaskaIslandController(
     ): ImageButton = ImageButton(context).apply {
         contentDescription = description
         setImageResource(icon)
-        setColorFilter(Color.BLACK)
-        background = roundedRect(Color.WHITE, 5, Color.BLACK, 2)
+        setColorFilter(islandInk)
+        background = neoButtonDrawable()
         setPadding(dp(5), dp(5), dp(5), dp(5))
+        // Press-in feedback: the hard shadow vanishes while pressed,
+        // the classic Neo Brutalism "sunk button" state.
+        setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> background = neoButtonDrawable(pressed = true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> background = neoButtonDrawable()
+            }
+            false
+        }
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(size, size).apply {
             marginStart = dp(3)
+        }
+    }
+
+    /**
+     * Island button face: ink hard-shadow plate with the panel face sitting
+     * up-left. When [pressed] the face covers the plate, so the button
+     * looks sunk into the island.
+     */
+    private fun neoButtonDrawable(pressed: Boolean = false): LayerDrawable {
+        val shadow = GradientDrawable().apply {
+            setColor(islandInk)
+            cornerRadius = dp(neoCorner).toFloat()
+        }
+        val face = GradientDrawable().apply {
+            setColor(islandPanel)
+            cornerRadius = dp(neoCorner).toFloat()
+            setStroke(dp(2), islandInk)
+        }
+        return LayerDrawable(arrayOf(shadow, face)).apply {
+            if (!pressed) {
+                // Face sits up-left; the ink plate shows at the bottom-right.
+                setLayerInset(1, 0, 0, dp(2), dp(2))
+            }
         }
     }
 
