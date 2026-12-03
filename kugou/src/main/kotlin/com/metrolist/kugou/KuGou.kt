@@ -65,14 +65,18 @@ object KuGou {
     ) {
         val keyword = generateKeyword(title, artist, album)
         searchSongs(keyword).data.info.forEach {
+            if (!isSameSong(it, keyword)) return@forEach
             if (duration == -1 || abs(it.duration - duration) <= DURATION_TOLERANCE) {
-                searchLyricsByHash(it.hash).candidates.firstOrNull()?.let { candidate ->
-                    Base64.Default.decode(downloadLyrics(candidate.id, candidate.accesskey).content).decodeToString()
-                        .normalize().let(callback)
-                }
+                searchLyricsByHash(it.hash).candidates
+                    .firstOrNull { candidate -> candidateMatchesDuration(candidate, duration) }
+                    ?.let { candidate ->
+                        Base64.Default.decode(downloadLyrics(candidate.id, candidate.accesskey).content).decodeToString()
+                            .normalize().let(callback)
+                    }
             }
         }
         searchLyricsByKeyword(keyword, duration).candidates.forEach { candidate ->
+            if (!candidateMatchesDuration(candidate, duration)) return@forEach
             Base64.Default.decode(downloadLyrics(candidate.id, candidate.accesskey).content).decodeToString()
                 .normalize().let(callback)
         }
@@ -82,12 +86,61 @@ object KuGou {
         keyword: Keyword, duration: Int
     ): SearchLyricsResponse.Candidate? {
         searchSongs(keyword).data.info.forEach { song ->
+            // Never trust a search result by duration alone: Kugou's search can
+            // return another song by the same artist (e.g. from the same album),
+            // so the title and artist must match first.
+            if (!isSameSong(song, keyword)) return@forEach
             if (duration == -1 || abs(song.duration - duration) <= DURATION_TOLERANCE) { // if duration == -1, we don't care duration
-                val candidate = searchLyricsByHash(song.hash).candidates.firstOrNull()
+                val candidate = searchLyricsByHash(song.hash).candidates
+                    .firstOrNull { candidate -> candidateMatchesDuration(candidate, duration) }
                 if (candidate != null) return candidate
             }
         }
-        return searchLyricsByKeyword(keyword, duration).candidates.firstOrNull()
+        // Keyword lyrics search has no title/artist metadata on its candidates,
+        // so duration is the only guard: never take the first candidate blindly.
+        return searchLyricsByKeyword(keyword, duration).candidates
+            .firstOrNull { candidate -> candidateMatchesDuration(candidate, duration) }
+    }
+
+    /**
+     * True when a Kugou song-search result is the song that was asked for.
+     * Fails closed: if Kugou does not report a title or artist, the result is
+     * rejected rather than trusted.
+     */
+    private fun isSameSong(song: SearchSongResponse.Data.Info, keyword: Keyword): Boolean =
+        textMatches(song.songname, keyword.title) && textMatches(song.singername, keyword.artist)
+
+    /**
+     * Fuzzy title/artist comparison: ignores case, punctuation, spaces and
+     * parenthetical suffixes, so "Tapi Diterima (Live)" still matches
+     * "Tapi Diterima", while "Berpayung Tuhan" never does.
+     */
+    private fun textMatches(candidate: String, wanted: String): Boolean {
+        val a = normalizeForMatch(candidate)
+        val b = normalizeForMatch(wanted)
+        if (a.isEmpty() || b.isEmpty()) return false
+        if (a == b) return true
+        // Containment covers suffixes/prefixes on either side; the shorter side
+        // must be at least 3 characters so short titles cannot match anything.
+        val shorter = minOf(a.length, b.length)
+        return shorter >= 3 && (a.contains(b) || b.contains(a))
+    }
+
+    private fun normalizeForMatch(text: String): String =
+        text.lowercase()
+            .replace("\\(.*\\)".toRegex(), "")
+            .replace("（.*）".toRegex(), "")
+            .replace("[^\\p{L}\\p{N}]".toRegex(), "")
+
+    /**
+     * True when a lyrics candidate's duration fits the requested song
+     * (Kugou reports candidate durations in milliseconds). A candidate with
+     * no usable duration is rejected when the song duration is known.
+     */
+    private fun candidateMatchesDuration(candidate: SearchLyricsResponse.Candidate, duration: Int): Boolean {
+        if (duration == -1) return true
+        if (candidate.duration <= 0) return false
+        return abs(candidate.duration - duration * 1000L) <= DURATION_TOLERANCE_MS
     }
 
     suspend fun searchSongs(keyword: Keyword) =
@@ -195,4 +248,5 @@ object KuGou {
     private val BANNED_REGEX = ".+].+[:：].+".toRegex()
 
     private const val DURATION_TOLERANCE = 8
+    private const val DURATION_TOLERANCE_MS = 8_000L
 }
