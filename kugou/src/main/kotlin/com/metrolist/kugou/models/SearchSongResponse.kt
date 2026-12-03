@@ -17,6 +17,11 @@ data class SearchSongResponse(
         data class Info(
             val duration: Int,
             val hash: String,
+            // Returned by Kugou's song search but previously ignored. Used to
+            // verify a result is really the requested song before trusting its
+            // lyrics; defaults keep parsing safe if the fields are ever absent.
+            val songname: String = "",
+            val singername: String = "",
         )
     }
 }
