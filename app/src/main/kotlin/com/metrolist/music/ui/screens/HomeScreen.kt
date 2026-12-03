@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -151,6 +152,7 @@ import com.metrolist.music.ui.component.YouTubeGridItem
 import com.metrolist.music.ui.component.YouTubeListItem
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.neoClickable
 import com.metrolist.music.ui.theme.neoPanel
 import com.metrolist.music.ui.component.shimmer.GridItemPlaceHolder
 import com.metrolist.music.ui.component.shimmer.ShimmerHost
@@ -806,14 +808,17 @@ fun HomeScreen(
     }
 
     val localGridItem: @Composable (LocalItem) -> Unit = {
+        val interactionSource = remember { MutableInteractionSource() }
         when (it) {
             is Song -> {
                 SongGridItem(
                     song = it,
+                    interactionSource = interactionSource,
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .combinedClickable(
+                            .neoClickable(
+                                interactionSource = interactionSource,
                                 onClick = {
                                     if (!isListenTogetherGuest) {
                                         if (it.id == mediaMetadata?.id) {
@@ -852,13 +857,15 @@ fun HomeScreen(
             is Album -> {
                 AlbumGridItem(
                     album = it,
+                    interactionSource = interactionSource,
                     isActive = it.id == mediaMetadata?.album?.id,
                     isPlaying = isPlaying,
                     coroutineScope = scope,
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .combinedClickable(
+                            .neoClickable(
+                                interactionSource = interactionSource,
                                 onClick = {
                                     navController.navigate("album/${it.id}")
                                 },
@@ -878,10 +885,12 @@ fun HomeScreen(
             is Artist -> {
                 ArtistGridItem(
                     artist = it,
+                    interactionSource = interactionSource,
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .combinedClickable(
+                            .neoClickable(
+                                interactionSource = interactionSource,
                                 onClick = {
                                     navController.navigate("artist/${it.id}")
                                 },
@@ -906,15 +915,18 @@ fun HomeScreen(
     }
 
     val ytGridItem: @Composable (YTItem) -> Unit = { item ->
+        val interactionSource = remember { MutableInteractionSource() }
         YouTubeGridItem(
             item = item,
+            interactionSource = interactionSource,
             isActive = item.id in listOf(mediaMetadata?.album?.id, mediaMetadata?.id),
             isPlaying = isPlaying,
             coroutineScope = scope,
             thumbnailRatio = 1f,
             modifier =
                 Modifier
-                    .combinedClickable(
+                    .neoClickable(
+                        interactionSource = interactionSource,
                         onClick = {
                             when (item) {
                                 is SongItem -> {

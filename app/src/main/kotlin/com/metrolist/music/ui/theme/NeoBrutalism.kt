@@ -7,18 +7,27 @@
  */
 package com.metrolist.music.ui.theme
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -50,6 +59,8 @@ object NeoBrutalismMetrics {
     val StrongBorder: Dp = 3.dp
     val ShadowOffset: Dp = 4.dp
     val SmallShadowOffset: Dp = 2.dp
+    /** Shadow offset while the element is pressed: the panel sinks into its shadow. */
+    val PressedShadowOffset: Dp = 1.dp
     val Corner = 3.dp
     val PanelPadding = 16.dp
     val ElementGap = 12.dp
@@ -57,13 +68,19 @@ object NeoBrutalismMetrics {
 
 /**
  * Draws a crisp, unblurred offset shadow, then a flat bordered surface.
- * Use on cards, panels and tactile controls; avoid applying it to every row.
+ * Use on cards, panels and tactile controls; list rows use the lighter
+ * [neoCard] (same border, smaller shadow).
  *
  * Dark-mode aware: when no explicit colors are given, the surface becomes
  * [NeoBrutalismPalette.PanelDark], the outline becomes light so the border
  * stays visible, and the hard shadow stays [NeoBrutalismPalette.Ink].
  * Existing call sites keep working: all color parameters are optional and
  * keep their previous names.
+ *
+ * Pressed state: pass the [interactionSource] that the element's click
+ * handler uses (see [neoClickable]). While pressed, the shadow shrinks to
+ * [pressedShadowOffset] and the panel sinks towards it, the classic
+ * Neo Brutalism "pressed-in" feedback. Without a source the panel is static.
  */
 @Composable
 fun Modifier.neoPanel(
@@ -71,6 +88,8 @@ fun Modifier.neoPanel(
     outline: Color? = null,
     shadow: Color? = null,
     shadowOffset: Dp = NeoBrutalismMetrics.ShadowOffset,
+    pressedShadowOffset: Dp = NeoBrutalismMetrics.PressedShadowOffset,
+    interactionSource: InteractionSource? = null,
     borderWidth: Dp = NeoBrutalismMetrics.Border,
     cornerRadius: Dp = NeoBrutalismMetrics.Corner,
 ): Modifier {
@@ -79,15 +98,30 @@ fun Modifier.neoPanel(
     val resolvedOutline = outline ?: if (darkTheme) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink
     val resolvedShadow = shadow ?: NeoBrutalismPalette.Ink
     val shape = RoundedCornerShape(cornerRadius)
+    val pressed = if (interactionSource != null) {
+        collectIsPressedAsState(interactionSource).value
+    } else {
+        false
+    }
+    val animatedShadowOffset by animateDpAsState(
+        targetValue = if (pressed) pressedShadowOffset else shadowOffset,
+        animationSpec = tween(durationMillis = 90),
+        label = "neoPanelShadow",
+    )
     return this
-        .drawBehind {
-            val offset = shadowOffset.toPx()
+        .drawWithContent {
+            val offset = animatedShadowOffset.toPx()
             drawRoundRect(
                 color = resolvedShadow,
                 topLeft = Offset(offset, offset),
                 size = size,
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerRadius.toPx())
+                cornerRadius = CornerRadius(cornerRadius.toPx())
             )
+            // The shadow stays put while the panel sinks into it.
+            val sink = (shadowOffset - animatedShadowOffset).toPx()
+            translate(left = sink, top = sink) {
+                drawContent()
+            }
         }
         .clip(shape)
         .background(resolvedSurface, shape)
@@ -100,6 +134,7 @@ fun Modifier.neoCard(
     surface: Color? = null,
     outline: Color? = null,
     shadow: Color? = null,
+    interactionSource: InteractionSource? = null,
     borderWidth: Dp = NeoBrutalismMetrics.Border,
     cornerRadius: Dp = NeoBrutalismMetrics.Corner,
 ): Modifier = neoPanel(
@@ -107,6 +142,7 @@ fun Modifier.neoCard(
     outline = outline,
     shadow = shadow,
     shadowOffset = NeoBrutalismMetrics.SmallShadowOffset,
+    interactionSource = interactionSource,
     borderWidth = borderWidth,
     cornerRadius = cornerRadius,
 )
@@ -117,6 +153,7 @@ fun Modifier.neoButton(
     surface: Color = NeoBrutalismPalette.Yellow,
     outline: Color? = null,
     shadow: Color? = null,
+    interactionSource: InteractionSource? = null,
     borderWidth: Dp = NeoBrutalismMetrics.Border,
     cornerRadius: Dp = NeoBrutalismMetrics.Corner,
 ): Modifier = neoPanel(
@@ -124,6 +161,7 @@ fun Modifier.neoButton(
     outline = outline,
     shadow = shadow,
     shadowOffset = NeoBrutalismMetrics.SmallShadowOffset,
+    interactionSource = interactionSource,
     borderWidth = borderWidth,
     cornerRadius = cornerRadius,
 )
@@ -134,6 +172,7 @@ fun Modifier.neoChip(
     selected: Boolean,
     outline: Color? = null,
     shadow: Color? = null,
+    interactionSource: InteractionSource? = null,
     borderWidth: Dp = NeoBrutalismMetrics.Border,
     cornerRadius: Dp = NeoBrutalismMetrics.Corner,
 ): Modifier {
@@ -150,6 +189,7 @@ fun Modifier.neoChip(
         outline = outline,
         shadow = shadow,
         shadowOffset = if (selected) NeoBrutalismMetrics.SmallShadowOffset else 0.dp,
+        interactionSource = interactionSource,
         borderWidth = borderWidth,
         cornerRadius = cornerRadius,
     )
@@ -161,12 +201,14 @@ fun Modifier.neoDialog(
     surface: Color? = null,
     outline: Color? = null,
     shadow: Color? = null,
+    interactionSource: InteractionSource? = null,
     cornerRadius: Dp = NeoBrutalismMetrics.Corner,
 ): Modifier = neoPanel(
     surface = surface,
     outline = outline,
     shadow = shadow,
     shadowOffset = NeoBrutalismMetrics.ShadowOffset,
+    interactionSource = interactionSource,
     borderWidth = NeoBrutalismMetrics.StrongBorder,
     cornerRadius = cornerRadius,
 )
@@ -176,6 +218,7 @@ fun Modifier.neoDialog(
 fun Modifier.neoTextField(
     surface: Color? = null,
     outline: Color? = null,
+    interactionSource: InteractionSource? = null,
     borderWidth: Dp = NeoBrutalismMetrics.Border,
     cornerRadius: Dp = NeoBrutalismMetrics.Corner,
 ): Modifier = neoPanel(
@@ -183,8 +226,28 @@ fun Modifier.neoTextField(
     outline = outline,
     shadow = NeoBrutalismPalette.Ink,
     shadowOffset = 0.dp,
+    interactionSource = interactionSource,
     borderWidth = borderWidth,
     cornerRadius = cornerRadius,
+)
+
+/**
+ * Clickable without the Material ripple that shares its [interactionSource]
+ * with a [neoPanel] / [neoCard] so the press-in effect tracks the finger.
+ * Pass the same source to both this modifier and the panel modifier.
+ */
+@Composable
+fun Modifier.neoClickable(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+): Modifier = this.combinedClickable(
+    interactionSource = interactionSource,
+    indication = null,
+    enabled = enabled,
+    onLongClick = onLongClick,
+    onClick = onClick,
 )
 
 /** Slider colors matching the Neo Brutalism palette. */

@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -119,6 +120,8 @@ import com.metrolist.music.db.entities.Song
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.playback.queues.LocalAlbumRadio
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.joinByBullet
 import com.metrolist.music.utils.joinToArtistString
@@ -295,30 +298,23 @@ inline fun ListItem(
     isSelected: Boolean? = false,
     isActive: Boolean = false,
     isAvailable: Boolean = true,
+    interactionSource: InteractionSource? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = if (isActive) {
-            modifier // playing highlight
-                .height(ListItemHeight)
-                .padding(horizontal = 8.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(
-                    color = // selected active
-                        if (isSelected == true) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                        else MaterialTheme.colorScheme.secondaryContainer
-                )
-        } else if (isSelected == true) {
-            modifier // inactive selected
-                .height(ListItemHeight)
-                .padding(horizontal = 8.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(color = MaterialTheme.colorScheme.inversePrimary.copy(alpha = 0.4f))
-        } else {
-            modifier // default
-                .height(ListItemHeight)
-                .padding(horizontal = 8.dp)
-        }
+        modifier = modifier
+            .height(ListItemHeight)
+            .padding(horizontal = 8.dp)
+            .neoCard(
+                // Playing row pops in acid yellow, selected row in lime,
+                // everything else uses the dark-aware panel surface.
+                surface = when {
+                    isActive -> NeoBrutalismPalette.Yellow
+                    isSelected == true -> NeoBrutalismPalette.Lime
+                    else -> null
+                },
+                interactionSource = interactionSource,
+            )
     ) {
         Box(
             modifier = Modifier.padding(6.dp),
@@ -381,6 +377,7 @@ fun ListItem(
     trailingContent: @Composable RowScope.() -> Unit = {},
     isSelected: Boolean? = false,
     isActive: Boolean = false,
+    interactionSource: InteractionSource? = null,
 ) = ListItem(
     title = title,
     subtitle = {
@@ -399,7 +396,8 @@ fun ListItem(
     trailingContent = trailingContent,
     modifier = modifier,
     isSelected = isSelected,
-    isActive = isActive
+    isActive = isActive,
+    interactionSource = interactionSource
 )
 
 @Composable
@@ -412,6 +410,7 @@ fun ListItem(
     trailingContent: @Composable RowScope.() -> Unit = {},
     isSelected: Boolean? = false,
     isActive: Boolean = false,
+    interactionSource: InteractionSource? = null,
 ) = ListItem(
     title = title,
     subtitle = {
@@ -431,7 +430,8 @@ fun ListItem(
     trailingContent = trailingContent,
     modifier = modifier,
     isSelected = isSelected,
-    isActive = isActive
+    isActive = isActive,
+    interactionSource = interactionSource
 )
 
 @Composable
@@ -443,18 +443,20 @@ fun GridItem(
     thumbnailContent: @Composable BoxWithConstraintsScope.() -> Unit,
     thumbnailRatio: Float = 1f,
     fillMaxWidth: Boolean = false,
+    interactionSource: InteractionSource? = null,
 ) {
     val gridHeight = currentGridThumbnailHeight()
+    val gridModifier = if (fillMaxWidth) {
+        modifier
+            .padding(12.dp)
+            .fillMaxWidth()
+    } else {
+        modifier
+            .padding(12.dp)
+            .width(gridHeight * thumbnailRatio)
+    }
     Column(
-        modifier = if (fillMaxWidth) {
-            modifier
-                .padding(12.dp)
-                .fillMaxWidth()
-        } else {
-            modifier
-                .padding(12.dp)
-                .width(gridHeight * thumbnailRatio)
-        }
+        modifier = gridModifier.neoCard(interactionSource = interactionSource)
     ) {
         BoxWithConstraints(
             contentAlignment = Alignment.Center,
@@ -489,6 +491,7 @@ fun GridItem(
     thumbnailContent: @Composable BoxWithConstraintsScope.() -> Unit,
     thumbnailRatio: Float = 1f,
     fillMaxWidth: Boolean = false,
+    interactionSource: InteractionSource? = null,
 ) = GridItem(
     modifier = modifier,
     title = {
@@ -513,13 +516,15 @@ fun GridItem(
     },
     thumbnailContent = thumbnailContent,
     thumbnailRatio = thumbnailRatio,
-    fillMaxWidth = fillMaxWidth
+    fillMaxWidth = fillMaxWidth,
+    interactionSource = interactionSource
 )
 
 @Composable
 fun SongListItem(
     song: Song,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     albumIndex: Int? = null,
     showLikedIcon: Boolean = true,
     showInLibraryIcon: Boolean = false,
@@ -588,6 +593,7 @@ fun SongListItem(
              },
              trailingContent = trailingContent,
              modifier = modifier,
+             interactionSource = interactionSource,
              isSelected = isSelected,
              isActive = isActive
          )
@@ -609,6 +615,7 @@ fun SongListItem(
 fun SongGridItem(
     song: Song,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     showLikedIcon: Boolean = true,
     showInLibraryIcon: Boolean = false,
     showDownloadIcon: Boolean = true,
@@ -667,13 +674,15 @@ fun SongGridItem(
         }
     },
     fillMaxWidth = fillMaxWidth,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
 fun ArtistListItem(
     artist: Artist,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     badges: @Composable RowScope.() -> Unit = {
         if (artist.artist.bookmarkedAt != null) {
             Icon(
@@ -707,12 +716,14 @@ fun ArtistListItem(
     },
     trailingContent = trailingContent,
     modifier = modifier,
+    interactionSource = interactionSource,
 )
 
 @Composable
 fun ArtistGridItem(
     artist: Artist,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     badges: @Composable RowScope.() -> Unit = {
         if (artist.artist.bookmarkedAt != null) {
             Icon.Favorite()
@@ -739,13 +750,15 @@ fun ArtistGridItem(
         )
     },
     fillMaxWidth = fillMaxWidth,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
 fun AlbumListItem(
     album: Album,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     showLikedIcon: Boolean = true,
     badges: @Composable RowScope.() -> Unit = {
         val downloadUtil = LocalDownloadUtil.current
@@ -810,13 +823,15 @@ fun AlbumListItem(
         )
     },
     trailingContent = trailingContent,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
 fun AlbumGridItem(
     album: Album,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     coroutineScope: CoroutineScope,
     badges: @Composable RowScope.() -> Unit = {
         val downloadUtil = LocalDownloadUtil.current
@@ -903,13 +918,15 @@ fun AlbumGridItem(
         )
     },
     fillMaxWidth = fillMaxWidth,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
 fun PlaylistListItem(
     playlist: Playlist,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     autoPlaylist: Boolean = false,
     badges: @Composable RowScope.() -> Unit = {
         val downloadUtil = LocalDownloadUtil.current
@@ -984,13 +1001,15 @@ fun PlaylistListItem(
         )
     },
     trailingContent = trailingContent,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
 fun PlaylistGridItem(
     playlist: Playlist,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     autoPlaylist: Boolean = false,
     badges: @Composable RowScope.() -> Unit = {
         val downloadUtil = LocalDownloadUtil.current
@@ -1089,13 +1108,15 @@ fun PlaylistGridItem(
         )
     },
     fillMaxWidth = fillMaxWidth,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
 fun MediaMetadataListItem(
     mediaMetadata: MediaMetadata,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     isSelected: Boolean = false,
     isActive: Boolean = false,
     isPlaying: Boolean = false,
@@ -1137,6 +1158,7 @@ fun MediaMetadataListItem(
         },
         trailingContent = trailingContent,
         modifier = modifier,
+        interactionSource = interactionSource,
         isActive = isActive
     )
 }
@@ -1146,6 +1168,7 @@ fun MediaMetadataListItem(
 fun YouTubeListItem(
     item: YTItem,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     albumIndex: Int? = null,
     isSelected: Boolean = false,
     isActive: Boolean = false,
@@ -1203,6 +1226,7 @@ fun YouTubeListItem(
             },
             trailingContent = trailingContent,
             modifier = modifier,
+            interactionSource = interactionSource,
             isActive = isActive
         )
     }
@@ -1223,6 +1247,7 @@ fun YouTubeListItem(
 fun YouTubeGridItem(
     item: YTItem,
     modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null,
     coroutineScope: CoroutineScope? = null,
     badges: @Composable RowScope.() -> Unit = {
         val database = LocalDatabase.current
@@ -1321,7 +1346,8 @@ fun YouTubeGridItem(
     },
     thumbnailRatio = thumbnailRatio,
     fillMaxWidth = fillMaxWidth,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
@@ -1333,7 +1359,8 @@ fun LocalSongsGrid(
     isActive: Boolean = false,
     isPlaying: Boolean = false,
     fillMaxWidth: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null
 ) = GridItem(
     title = { Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     subtitle = {
@@ -1363,7 +1390,8 @@ fun LocalSongsGrid(
         )
     },
     fillMaxWidth = fillMaxWidth,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
@@ -1375,7 +1403,8 @@ fun LocalArtistsGrid(
     isActive: Boolean = false,
     isPlaying: Boolean = false,
     fillMaxWidth: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null
 ) = GridItem(
     title = { Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     subtitle = {
@@ -1405,7 +1434,8 @@ fun LocalArtistsGrid(
         )
     },
     fillMaxWidth = fillMaxWidth,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
@@ -1417,7 +1447,8 @@ fun LocalAlbumsGrid(
     isActive: Boolean = false,
     isPlaying: Boolean = false,
     fillMaxWidth: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    interactionSource: InteractionSource? = null
 ) = GridItem(
     title = { Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     subtitle = {
@@ -1447,7 +1478,8 @@ fun LocalAlbumsGrid(
         )
     },
     fillMaxWidth = fillMaxWidth,
-    modifier = modifier
+    modifier = modifier,
+    interactionSource = interactionSource
 )
 
 @Composable
