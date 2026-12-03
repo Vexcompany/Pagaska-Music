@@ -120,7 +120,9 @@ import com.metrolist.music.ui.component.PlayerSliderTrack
 import com.metrolist.music.ui.component.SquigglySlider
 import com.metrolist.music.ui.component.WavySlider
 import com.metrolist.music.ui.theme.DefaultThemeColor
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.PlayerSliderColors
+import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.IconUtils
 import com.metrolist.music.utils.rememberEnumPreference
@@ -824,9 +826,9 @@ fun AppearanceSettings(
                             Modifier
                                 .aspectRatio(1f)
                                 .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                 .border(
-                                    1.dp,
+                                    NeoBrutalismMetrics.Border,
                                     if (sliderStyle == SliderStyle.DEFAULT &&
                                         !squigglySlider
                                     ) {
@@ -834,7 +836,7 @@ fun AppearanceSettings(
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant
                                     },
-                                    RoundedCornerShape(16.dp),
+                                    RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 ).clickable {
                                     onSliderStyleChange(SliderStyle.DEFAULT)
                                     onSquigglySliderChange(false)
@@ -864,9 +866,9 @@ fun AppearanceSettings(
                             Modifier
                                 .aspectRatio(1f)
                                 .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                 .border(
-                                    1.dp,
+                                    NeoBrutalismMetrics.Border,
                                     if (sliderStyle == SliderStyle.WAVY &&
                                         !squigglySlider
                                     ) {
@@ -874,7 +876,7 @@ fun AppearanceSettings(
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant
                                     },
-                                    RoundedCornerShape(16.dp),
+                                    RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 ).clickable {
                                     onSliderStyleChange(SliderStyle.WAVY)
                                     onSquigglySliderChange(false)
@@ -909,9 +911,9 @@ fun AppearanceSettings(
                             Modifier
                                 .aspectRatio(1f)
                                 .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                 .border(
-                                    1.dp,
+                                    NeoBrutalismMetrics.Border,
                                     if (sliderStyle ==
                                         SliderStyle.SLIM
                                     ) {
@@ -919,7 +921,7 @@ fun AppearanceSettings(
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant
                                     },
-                                    RoundedCornerShape(16.dp),
+                                    RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 ).clickable {
                                     onSliderStyleChange(SliderStyle.SLIM)
                                     onSquigglySliderChange(false)
@@ -957,9 +959,9 @@ fun AppearanceSettings(
                             Modifier
                                 .aspectRatio(1f)
                                 .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                 .border(
-                                    1.dp,
+                                    NeoBrutalismMetrics.Border,
                                     if (sliderStyle == SliderStyle.WAVY &&
                                         squigglySlider
                                     ) {
@@ -967,7 +969,7 @@ fun AppearanceSettings(
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant
                                     },
-                                    RoundedCornerShape(16.dp),
+                                    RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 ).clickable {
                                     onSliderStyleChange(SliderStyle.WAVY)
                                     onSquigglySliderChange(true)
@@ -1020,6 +1022,7 @@ fun AppearanceSettings(
                         },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = pagaskaIslandEnabled && Settings.canDrawOverlays(activity),
                                 onCheckedChange = { enabled ->
                                     if (!enabled) {
@@ -1074,6 +1077,7 @@ fun AppearanceSettings(
                             description = { Text(stringResource(R.string.enable_high_refresh_rate_desc)) },
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = enableHighRefreshRate,
                                     onCheckedChange = onEnableHighRefreshRateChange,
                                     thumbContent = {
@@ -1098,6 +1102,7 @@ fun AppearanceSettings(
                             description = { Text(stringResource(R.string.enable_landscape_scaling_desc)) },
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = enableLandscapeScaling,
                                     onCheckedChange = onEnableLandscapeScalingChange,
                                     thumbContent = {
@@ -1124,6 +1129,7 @@ fun AppearanceSettings(
                                 title = { Text(stringResource(R.string.enable_dynamic_theme)) },
                                 trailingContent = {
                                     Switch(
+                                        colors = neoSwitchColors(),
                                         checked = dynamicTheme,
                                         onCheckedChange = onDynamicThemeChange,
                                         thumbContent = {
@@ -1149,6 +1155,7 @@ fun AppearanceSettings(
                             description = { Text(stringResource(R.string.enable_dynamic_icon_desc)) },
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = enableDynamicIcon,
                                     onCheckedChange = onEnableDynamicIconChange,
                                     thumbContent = {
@@ -1195,6 +1202,7 @@ fun AppearanceSettings(
                             title = { Text(stringResource(R.string.new_mini_player_design)) },
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = useNewMiniPlayerDesign,
                                     onCheckedChange = onUseNewMiniPlayerDesignChange,
                                     thumbContent = {
@@ -1267,6 +1275,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.new_player_design)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = useNewPlayerDesign,
                                 onCheckedChange = onUseNewPlayerDesignChange,
                                 thumbContent = {
@@ -1303,6 +1312,7 @@ fun AppearanceSettings(
                         description = { Text(stringResource(R.string.hide_player_thumbnail_desc)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = hidePlayerThumbnail,
                                 onCheckedChange = onHidePlayerThumbnailChange,
                                 thumbContent = {
@@ -1325,6 +1335,7 @@ fun AppearanceSettings(
                         description = { Text(stringResource(R.string.crop_album_art_desc)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = cropAlbumArt,
                                 onCheckedChange = onCropAlbumArtChange,
                                 thumbContent = {
@@ -1388,6 +1399,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.enable_swipe_thumbnail)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = swipeThumbnail,
                                 onCheckedChange = onSwipeThumbnailChange,
                                 thumbContent = {
@@ -1507,6 +1519,7 @@ fun AppearanceSettings(
                             showBadge = true,
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = experimentalLyrics,
                                     onCheckedChange = {
                                         if (!experimentalLyrics) {
@@ -1545,6 +1558,7 @@ fun AppearanceSettings(
                                 description = { Text(stringResource(R.string.lyrics_glow_effect_desc)) },
                                 trailingContent = {
                                     Switch(
+                                        colors = neoSwitchColors(),
                                         checked = lyricsGlowEffect,
                                         onCheckedChange = onLyricsGlowEffectChange,
                                         thumbContent = {
@@ -1622,6 +1636,7 @@ fun AppearanceSettings(
                             description = { Text(stringResource(R.string.respect_agent_positioning_desc)) },
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = respectAgentPositioning,
                                     onCheckedChange = onRespectAgentPositioningChange,
                                     thumbContent = {
@@ -1645,6 +1660,7 @@ fun AppearanceSettings(
                             title = { Text(stringResource(R.string.lyrics_click_change)) },
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = lyricsClick,
                                     onCheckedChange = onLyricsClickChange,
                                     thumbContent = {
@@ -1668,6 +1684,7 @@ fun AppearanceSettings(
                             title = { Text(stringResource(R.string.lyrics_auto_scroll)) },
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = lyricsScroll,
                                     onCheckedChange = onLyricsScrollChange,
                                     thumbContent = {
@@ -1692,6 +1709,7 @@ fun AppearanceSettings(
                             description = { Text(stringResource(R.string.hide_status_bar_fullscreen_desc)) },
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = hideStatusBarOnFullscreen,
                                     onCheckedChange = onHideStatusBarOnFullscreenChange,
                                     thumbContent = {
@@ -1754,6 +1772,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.swipe_song_to_add)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = swipeToSong,
                                 onCheckedChange = onSwipeToSongChange,
                                 thumbContent = {
@@ -1775,6 +1794,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.swipe_song_to_remove)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = swipeToRemoveSong,
                                 onCheckedChange = onSwipeToRemoveSongChange,
                                 thumbContent = {
@@ -1796,6 +1816,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.slim_navbar)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = slimNav,
                                 onCheckedChange = onSlimNavChange,
                                 thumbContent = {
@@ -1818,6 +1839,7 @@ fun AppearanceSettings(
                         description = { Text(stringResource(R.string.listen_together_in_top_bar_desc)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = listenTogetherInTopBar,
                                 onCheckedChange = onListenTogetherInTopBarChange,
                                 thumbContent = {
@@ -1869,6 +1891,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.show_liked_playlist)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = showLikedPlaylist,
                                 onCheckedChange = onShowLikedPlaylistChange,
                                 thumbContent = {
@@ -1890,6 +1913,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.show_downloaded_playlist)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = showDownloadedPlaylist,
                                 onCheckedChange = onShowDownloadedPlaylistChange,
                                 thumbContent = {
@@ -1911,6 +1935,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.show_top_playlist)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = showTopPlaylist,
                                 onCheckedChange = onShowTopPlaylistChange,
                                 thumbContent = {
@@ -1932,6 +1957,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.show_cached_playlist)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = showCachedPlaylist,
                                 onCheckedChange = onShowCachedPlaylistChange,
                                 thumbContent = {
@@ -1953,6 +1979,7 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.show_uploaded_playlist)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = showUploadedPlaylist,
                                 onCheckedChange = onShowUploadedPlaylistChange,
                                 thumbContent = {

@@ -6,6 +6,7 @@
 package com.metrolist.music.ui.screens.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,12 +31,16 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoSwitchColors
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import com.metrolist.music.utils.reportException
@@ -110,7 +115,7 @@ fun AccountSettings(
 
     Column(
         modifier = Modifier
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
             .padding(16.dp)
             .verticalScroll(rememberScrollState())
     ) {
@@ -282,7 +287,7 @@ fun AccountSettings(
                                     showLogoutDialog = true
                                 },
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    containerColor = Color.Transparent,
                                     contentColor = MaterialTheme.colorScheme.onSurface
                                 )
                             ) {
@@ -329,6 +334,7 @@ fun AccountSettings(
                     icon = painterResource(R.drawable.cached),
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             enabled = isLoggedIn,
                             checked = useLoginForBrowse,
                             onCheckedChange = {
@@ -353,6 +359,7 @@ fun AccountSettings(
                     icon = painterResource(R.drawable.cached),
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             enabled = isLoggedIn,
                             checked = ytmSync,
                             onCheckedChange = onYtmSyncChange,
@@ -377,8 +384,8 @@ fun AccountSettings(
 
         Column(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
+                .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
         ) {
             PreferenceEntry(
                 title = { Text(stringResource(R.string.integrations)) },
@@ -389,7 +396,7 @@ fun AccountSettings(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
             )
 
             Spacer(Modifier.height(4.dp))
@@ -413,7 +420,7 @@ fun AccountSettings(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
             )
 
             Spacer(Modifier.height(4.dp))

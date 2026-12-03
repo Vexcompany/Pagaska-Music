@@ -19,6 +19,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -99,7 +101,7 @@ fun Modifier.neoPanel(
     val resolvedShadow = shadow ?: NeoBrutalismPalette.Ink
     val shape = RoundedCornerShape(cornerRadius)
     val pressed = if (interactionSource != null) {
-        collectIsPressedAsState(interactionSource).value
+        interactionSource.collectIsPressedAsState().value
     } else {
         false
     }
@@ -120,7 +122,7 @@ fun Modifier.neoPanel(
             // The shadow stays put while the panel sinks into it.
             val sink = (shadowOffset - animatedShadowOffset).toPx()
             translate(left = sink, top = sink) {
-                drawContent()
+                this@drawWithContent.drawContent()
             }
         }
         .clip(shape)
@@ -249,6 +251,22 @@ fun Modifier.neoClickable(
     onLongClick = onLongClick,
     onClick = onClick,
 )
+
+/** Switch colors matching the Neo Brutalism palette: yellow track, ink thumb. */
+@Composable
+fun neoSwitchColors(): SwitchColors {
+    val darkTheme = isSystemInDarkTheme()
+    return SwitchDefaults.colors(
+        checkedThumbColor = NeoBrutalismPalette.Ink,
+        checkedTrackColor = NeoBrutalismPalette.Yellow,
+        checkedBorderColor = NeoBrutalismPalette.Ink,
+        checkedIconColor = NeoBrutalismPalette.Yellow,
+        uncheckedThumbColor = if (darkTheme) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Panel,
+        uncheckedTrackColor = if (darkTheme) NeoBrutalismPalette.MutedDark else NeoBrutalismPalette.Muted,
+        uncheckedBorderColor = NeoBrutalismPalette.Ink,
+        uncheckedIconColor = NeoBrutalismPalette.Ink,
+    )
+}
 
 /** Slider colors matching the Neo Brutalism palette. */
 @Composable

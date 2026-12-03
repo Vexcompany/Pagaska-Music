@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +55,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.metrolist.music.R
 import com.metrolist.music.ui.screens.OptionStats
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoCard
+import com.metrolist.music.ui.theme.neoPanel
 
 @Composable
 fun <E> ChipsRow(
@@ -61,7 +66,7 @@ fun <E> ChipsRow(
     currentValue: E,
     onValueUpdate: (E) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor: Color = if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel,
 ) {
     Row(
         modifier =
@@ -73,15 +78,23 @@ fun <E> ChipsRow(
         Spacer(Modifier.width(12.dp))
 
         chips.forEach { (value, label) ->
+            val selected = currentValue == value
             FilterChip(
                 label = { Text(label) },
-                selected = currentValue == value,
+                selected = selected,
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = containerColor,
+                    containerColor = Color.Transparent,
+                    selectedContainerColor = Color.Transparent,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedLabelColor = NeoBrutalismPalette.Ink,
                 ),
                 onClick = { onValueUpdate(value) },
-                shape = RoundedCornerShape(16.dp),
-                border = null
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                border = null,
+                modifier = Modifier.neoPanel(
+                    surface = if (selected) NeoBrutalismPalette.Yellow else containerColor,
+                    shadowOffset = if (selected) NeoBrutalismMetrics.SmallShadowOffset else 0.dp,
+                ),
             )
 
             Spacer(Modifier.width(8.dp))
@@ -99,7 +112,7 @@ fun <Int> ChoiceChipsRow(
     currentValue: Int,
     onValueUpdate: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor: Color = if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel,
 ) {
     var expandIconDegree by remember { mutableFloatStateOf(0f) }
     val rotationAnimation by animateFloatAsState(
@@ -141,12 +154,13 @@ fun <Int> ChoiceChipsRow(
                         modifier = Modifier.graphicsLayer(rotationZ = rotationAnimation),
                     )
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                 border = null,
                 colors = AssistChipDefaults.assistChipColors(
-                    containerColor = containerColor,
+                    containerColor = Color.Transparent,
                     labelColor = MaterialTheme.colorScheme.onSurface
-                )
+                ),
+                modifier = Modifier.neoCard(surface = containerColor),
             )
 
             AnimatedVisibility(
@@ -191,15 +205,23 @@ fun <Int> ChoiceChipsRow(
                 chips.forEach { (value, label) ->
                     Spacer(Modifier.width(8.dp))
 
+                    val selected = currentValue == value
                     FilterChip(
                         label = { Text(label) },
-                        selected = currentValue == value,
+                        selected = selected,
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = containerColor,
+                            containerColor = Color.Transparent,
+                            selectedContainerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            selectedLabelColor = NeoBrutalismPalette.Ink,
                         ),
                         onClick = { onValueUpdate(value) },
-                        shape = RoundedCornerShape(16.dp),
-                        border = null
+                        shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                        border = null,
+                        modifier = Modifier.neoPanel(
+                            surface = if (selected) NeoBrutalismPalette.Yellow else containerColor,
+                            shadowOffset = if (selected) NeoBrutalismMetrics.SmallShadowOffset else 0.dp,
+                        ),
                     )
                 }
             }

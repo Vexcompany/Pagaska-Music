@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ContainedLoadingIndicator
@@ -54,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -87,6 +87,8 @@ import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.ui.component.NavigationTitle
 import com.metrolist.music.ui.component.SongListItem
 import com.metrolist.music.ui.component.YouTubeGridItem
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.menu.AlbumMenu
 import com.metrolist.music.ui.menu.SelectionSongMenu
 import com.metrolist.music.ui.menu.SongMenu
@@ -203,11 +205,7 @@ fun AlbumScreen(
                         modifier =
                             Modifier
                                 .size(240.dp)
-                                .shadow(
-                                    elevation = 24.dp,
-                                    shape = RoundedCornerShape(3.dp),
-                                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                                ),
+                                .neoCard(),
                         shape = RoundedCornerShape(3.dp),
                     ) {
                         AsyncImage(
@@ -301,9 +299,9 @@ fun AlbumScreen(
                                     update(albumWithSongs.album.toggleLike())
                                 }
                             },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(48.dp),
+                            shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                            color = Color.Transparent,
+                            modifier = Modifier.size(48.dp).neoCard(),
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
@@ -343,8 +341,8 @@ fun AlbumScreen(
                                 }
                             },
                             color = MaterialTheme.colorScheme.primary,
-                            shape = CircleShape,
-                            modifier = Modifier.size(72.dp),
+                            shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                            modifier = Modifier.size(72.dp).neoCard(),
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -373,9 +371,9 @@ fun AlbumScreen(
                                     )
                                 }
                             },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(48.dp),
+                            shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                            color = Color.Transparent,
+                            modifier = Modifier.size(48.dp).neoCard(),
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),

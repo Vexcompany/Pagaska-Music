@@ -91,6 +91,7 @@ import com.metrolist.music.ui.component.Material3SettingsItem
 import com.metrolist.music.ui.component.DraggableLyricsProviderItem
 import com.metrolist.music.ui.component.DraggableLyricsProviderList
 import com.metrolist.music.lyrics.LyricsProviderRegistry
+import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
@@ -242,6 +243,7 @@ fun ContentSettings(
                     ) {
                         Text(stringResource(R.string.enable_authentication))
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = authEnabled,
                             onCheckedChange = {
                                 authEnabled = it
@@ -384,6 +386,7 @@ fun ContentSettings(
                             )
                         }
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = enableLrclib,
                             onCheckedChange = onEnableLrclibChange,
                             thumbContent = {
@@ -413,6 +416,7 @@ fun ContentSettings(
                             )
                         }
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = enableKugou,
                             onCheckedChange = onEnableKugouChange,
                             thumbContent = {
@@ -442,6 +446,7 @@ fun ContentSettings(
                             )
                         }
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = enableBetterLyrics,
                             onCheckedChange = onEnableBetterLyricsChange,
                             thumbContent = {
@@ -471,6 +476,7 @@ fun ContentSettings(
                             )
                         }
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = enablePaxsenix,
                             onCheckedChange = onEnablePaxsenixChange,
                             thumbContent = {
@@ -500,6 +506,7 @@ fun ContentSettings(
                             )
                         }
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = enableLyricsPlus,
                             onCheckedChange = onEnableLyricsPlusChange,
                             thumbContent = {
@@ -702,6 +709,7 @@ fun ContentSettings(
                     title = { Text(stringResource(R.string.hide_explicit)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = hideExplicit,
                             onCheckedChange = onHideExplicitChange,
                             thumbContent = {
@@ -722,6 +730,7 @@ fun ContentSettings(
                     title = { Text(stringResource(R.string.hide_video_songs)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = hideVideoSongs,
                             onCheckedChange = onHideVideoSongsChange,
                             thumbContent = {
@@ -742,6 +751,7 @@ fun ContentSettings(
                     title = { Text(stringResource(R.string.hide_youtube_shorts)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = hideYoutubeShorts,
                             onCheckedChange = onHideYoutubeShortsChange,
                             thumbContent = {
@@ -770,6 +780,7 @@ fun ContentSettings(
                     title = { Text(stringResource(R.string.show_artist_description)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = showArtistDescription,
                             onCheckedChange = onShowArtistDescriptionChange,
                             thumbContent = {
@@ -790,6 +801,7 @@ fun ContentSettings(
                     title = { Text(stringResource(R.string.show_artist_subscriber_count)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = showArtistSubscriberCount,
                             onCheckedChange = onShowArtistSubscriberCountChange,
                             thumbContent = {
@@ -810,6 +822,7 @@ fun ContentSettings(
                     title = { Text(stringResource(R.string.show_artist_monthly_listeners)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = showMonthlyListeners,
                             onCheckedChange = onShowMonthlyListenersChange,
                             thumbContent = {
@@ -872,6 +885,7 @@ fun ContentSettings(
                         title = { Text(stringResource(R.string.enable_proxy)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = proxyEnabled,
                                 onCheckedChange = onProxyEnabledChange,
                                 thumbContent = {
@@ -936,6 +950,7 @@ fun ContentSettings(
                     description = { Text(stringResource(R.string.show_most_stats_playlists_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = showMostStatsPlaylists,
                             onCheckedChange = onShowMostStatsPlaylistsChange,
                             thumbContent = {
@@ -956,6 +971,7 @@ fun ContentSettings(
                     title = { Text(stringResource(R.string.show_wrapped_card)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = showWrappedCard,
                             onCheckedChange = onShowWrappedCardChange,
                             thumbContent = {
@@ -985,6 +1001,7 @@ fun ContentSettings(
                     description = { Text(stringResource(R.string.randomize_home_order_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = randomizeHomeOrder,
                             onCheckedChange = onRandomizeHomeOrderChange,
                             thumbContent = {

@@ -73,6 +73,7 @@ import com.metrolist.music.ui.component.EnumDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
@@ -306,6 +307,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.crossfade_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = crossfadeEnabled,
                             onCheckedChange = onCrossfadeEnabledChange,
                             thumbContent = {
@@ -343,6 +345,7 @@ fun PlayerSettings(
                         description = { Text(stringResource(R.string.crossfade_gapless_desc)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = crossfadeGapless,
                                 onCheckedChange = onCrossfadeGaplessChange,
                                 thumbContent = {
@@ -379,6 +382,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.skip_silence_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = skipSilence,
                             onCheckedChange = onSkipSilenceChange,
                             thumbContent = {
@@ -400,6 +404,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.skip_silence_instant_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = skipSilenceInstant,
                             onCheckedChange = { onSkipSilenceInstantChange(it) },
                             enabled = skipSilence,
@@ -421,6 +426,7 @@ fun PlayerSettings(
                     title = { Text(stringResource(R.string.audio_normalization)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = audioNormalization,
                             onCheckedChange = onAudioNormalizationChange,
                             thumbContent = {
@@ -457,6 +463,7 @@ fun PlayerSettings(
                     },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = if (crossfadeEnabled) false else audioOffload,
                             onCheckedChange = onAudioOffloadChange,
                             enabled = !crossfadeEnabled,
@@ -483,6 +490,7 @@ fun PlayerSettings(
                     },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = varispeed,
                             onCheckedChange = onVarispeedChange,
                             thumbContent = {
@@ -506,6 +514,7 @@ fun PlayerSettings(
                     },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = audioTrackPlaybackParams,
                             onCheckedChange = onAudioTrackPlaybackParamsChange,
                             thumbContent = {
@@ -529,6 +538,7 @@ fun PlayerSettings(
                         description = { Text(stringResource(R.string.google_cast_description)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = enableGoogleCast,
                                 onCheckedChange = onEnableGoogleCastChange,
                                 thumbContent = {
@@ -551,6 +561,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.seek_seconds_addup_description)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = seekExtraSeconds,
                             onCheckedChange = onSeekExtraSeconds,
                             thumbContent = {
@@ -640,6 +651,7 @@ fun PlayerSettings(
                         description = { Text(stringResource(R.string.sleeptimer_description)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = sleepTimerEnabled,
                                 onCheckedChange = onSleepTimerEnabledChange,
                                 thumbContent = {
@@ -668,6 +680,7 @@ fun PlayerSettings(
                             },
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = sleepTimerEnabled,
                                     onCheckedChange = {showSleepTimerDialog = true},
                                     thumbContent = {
@@ -693,6 +706,7 @@ fun PlayerSettings(
                         description = { Text(stringResource(R.string.sleep_timer_stop_after_current_song_description)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = sleepTimerStopAfterCurrentSong,
                                 onCheckedChange = onSleepTimerStopAfterCurrentSongChange,
                                 thumbContent = {
@@ -717,6 +731,7 @@ fun PlayerSettings(
                         description = { Text(stringResource(R.string.sleep_timer_fade_out_description)) },
                         trailingContent = {
                             Switch(
+                                colors = neoSwitchColors(),
                                 checked = sleepTimerFadeOut,
                                 onCheckedChange = onSleepTimerFadeOutChange,
                                 thumbContent = {
@@ -752,6 +767,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.persistent_queue_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = persistentQueue,
                             onCheckedChange = onPersistentQueueChange,
                             thumbContent = {
@@ -773,6 +789,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.auto_load_more_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = autoLoadMore,
                             onCheckedChange = onAutoLoadMoreChange,
                             thumbContent = {
@@ -794,6 +811,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.auto_radio_queue_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = autoRadioQueue,
                             onCheckedChange = onAutoRadioQueueChange,
                             thumbContent = {
@@ -815,6 +833,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.autoplay_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = autoplay,
                             onCheckedChange = onAutoplayChange,
                             thumbContent = {
@@ -836,6 +855,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.disable_load_more_when_repeat_all_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = disableLoadMoreWhenRepeatAll,
                             onCheckedChange = onDisableLoadMoreWhenRepeatAllChange,
                             thumbContent = {
@@ -857,6 +877,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.auto_download_on_like_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = autoDownloadOnLike,
                             onCheckedChange = onAutoDownloadOnLikeChange,
                             thumbContent = {
@@ -878,6 +899,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.similar_content_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = similarContentEnabled,
                             onCheckedChange = similarContentEnabledChange,
                             thumbContent = {
@@ -899,6 +921,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.persistent_shuffle_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = persistentShuffleAcrossQueues,
                             onCheckedChange = onPersistentShuffleAcrossQueuesChange,
                             thumbContent = {
@@ -920,6 +943,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.remember_shuffle_and_repeat_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = rememberShuffleAndRepeat,
                             onCheckedChange = onRememberShuffleAndRepeatChange,
                             thumbContent = {
@@ -941,6 +965,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.shuffle_playlist_first_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = shufflePlaylistFirst,
                             onCheckedChange = onShufflePlaylistFirstChange,
                             thumbContent = {
@@ -962,6 +987,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.prevent_duplicate_tracks_in_queue_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = preventDuplicateTracksInQueue,
                             onCheckedChange = onPreventDuplicateTracksInQueueChange,
                             thumbContent = {
@@ -983,6 +1009,7 @@ fun PlayerSettings(
                     description = { Text(stringResource(R.string.auto_skip_next_on_error_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = autoSkipNextOnError,
                             onCheckedChange = onAutoSkipNextOnErrorChange,
                             thumbContent = {
@@ -1011,6 +1038,7 @@ fun PlayerSettings(
                     title = { Text(stringResource(R.string.stop_music_on_task_clear)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = stopMusicOnTaskClear,
                             onCheckedChange = onStopMusicOnTaskClearChange,
                             thumbContent = {
@@ -1031,6 +1059,7 @@ fun PlayerSettings(
                     title = { Text(stringResource(R.string.pause_music_when_media_is_muted)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = pauseOnMute,
                             onCheckedChange = onPauseOnMuteChange,
                             thumbContent = {
@@ -1051,6 +1080,7 @@ fun PlayerSettings(
                     title = { Text(stringResource(R.string.resume_on_bluetooth_connect)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = resumeOnBluetoothConnect,
                             onCheckedChange = onResumeOnBluetoothConnectChange,
                             thumbContent = {
@@ -1071,6 +1101,7 @@ fun PlayerSettings(
                     title = { Text(stringResource(R.string.keep_screen_on_when_player_is_expanded)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = keepScreenOn,
                             onCheckedChange = onKeepScreenOnChange,
                             thumbContent = {
