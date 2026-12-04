@@ -2441,8 +2441,20 @@ class MusicService :
                                 }
                             }
                             format == null -> {
-                                Timber.tag(TAG).d("Loudness row not ready yet; keeping cached normalization state")
+                                // Loudness row not ready yet: do NOT keep the previous
+                                // song's gain — a loud song would inherit a quiet
+                                // song's boost and jump in volume. Disable
+                                // normalization until the row lands;
+                                // setupAudioNormalization() is re-run right after
+                                // the format row is stored.
+                                Timber.tag(TAG).d("Loudness row not ready yet; disabling normalization instead of keeping the previous song's gain")
+                                cachedNormalizationGainMb = 0
+                                cachedNormalizationEnabled = false
                                 if (isCrossfading) return@withContext
+                                playerNormalizationProcessors.values.forEach {
+                                    it.setTargetGain(0)
+                                    it.enabled = false
+                                }
                             }
                             else -> {
                                 cachedNormalizationGainMb = 0
@@ -3973,6 +3985,12 @@ class MusicService :
                 }
                 recoverSongDeduped(mediaId, nonNullPlayback)
 
+                // The loudness row for this song has just been stored. If the
+                // track transition already ran setupAudioNormalization() before
+                // the row existed, re-run it now so the fresh loudness is used
+                // instead of a disabled/incorrect gain.
+                setupAudioNormalization()
+
                 if (bypassCacheForQualityChange.remove(mediaId)) {
                     Timber.tag(TAG).d("Cleared bypass cache flag for $mediaId after fresh fetch")
                 }
@@ -4968,10 +4986,18 @@ class MusicService :
                         1f
                     }
 
+                // Bound the total time spent waiting for playback to start:
+                // if the player stays paused (e.g. an audio-focus loss paused
+                // it mid-crossfade and the resume never comes), the fade must
+                // still finish so cleanupCrossfade() runs — otherwise
+                // isCrossfading stays true forever and every later volume
+                // update is swallowed, leaving the volume stuck.
+                var waitedForPlaybackMs = 0
                 for (i in 0..steps) {
                     if (!isActive) break
-                    while (!player.isPlaying && isActive) {
+                    while (!player.isPlaying && isActive && waitedForPlaybackMs < 10_000) {
                         delay(100)
+                        waitedForPlaybackMs += 100
                     }
 
                     val progress = i / steps.toFloat()
