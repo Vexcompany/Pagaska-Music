@@ -55,6 +55,7 @@ import com.metrolist.music.constants.EnableSongCacheKey
 import com.metrolist.music.constants.MaxImageCacheSizeKey
 import com.metrolist.music.constants.MaxSongCacheSizeKey
 import com.metrolist.music.extensions.tryOrNull
+import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.utils.SongCacheConfig
 import com.metrolist.music.ui.component.ActionPromptDialog
 import com.metrolist.music.ui.component.IconButton
@@ -341,6 +342,7 @@ fun StorageSettings(
                     description = { Text(stringResource(R.string.enable_song_cache_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = enableSongCache,
                             onCheckedChange = onEnableSongCacheChange,
                             thumbContent = {

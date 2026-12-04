@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -64,6 +65,9 @@ import com.metrolist.music.constants.GridThumbnailHeight
 import com.metrolist.music.constants.LibraryViewType
 import com.metrolist.music.constants.YtmSyncKey
 import com.metrolist.music.ui.component.ChipsRow
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoPanel
 import com.metrolist.music.ui.component.LibraryArtistGridItem
 import com.metrolist.music.ui.component.LibraryArtistListItem
 import com.metrolist.music.ui.component.LibrarySearchEmptyPlaceholder
@@ -104,12 +108,23 @@ fun LibraryArtistsScreen(
             FilterChip(
                 label = { Text(stringResource(R.string.artists)) },
                 selected = true,
-                colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = Color.Transparent,
+                    selectedContainerColor = Color.Transparent,
+                    labelColor = NeoBrutalismPalette.Ink,
+                    selectedLabelColor = NeoBrutalismPalette.Ink,
+                    selectedLeadingIconColor = NeoBrutalismPalette.Ink,
+                ),
                 onClick = onDeselect,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                border = null,
                 leadingIcon = {
                     Icon(painter = painterResource(R.drawable.close), contentDescription = "")
                 },
+                modifier = Modifier.neoPanel(
+                    surface = NeoBrutalismPalette.Yellow,
+                    shadowOffset = NeoBrutalismMetrics.SmallShadowOffset,
+                ),
             )
             ChipsRow(
                 chips =

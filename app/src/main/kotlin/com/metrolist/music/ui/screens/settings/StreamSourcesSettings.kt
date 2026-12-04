@@ -47,6 +47,8 @@ import com.metrolist.music.constants.StreamSourceWebRemixKey
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberPreference
 
@@ -100,7 +102,7 @@ fun StreamSourcesSettings(
         ) {
             streamOrder.forEachIndexed { index, name ->
                 Surface(
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                 ) {
                     Text(
@@ -173,6 +175,7 @@ private fun streamClientItem(
     description = { Text(stringResource(descriptionRes)) },
     trailingContent = {
         Switch(
+            colors = neoSwitchColors(),
             checked = checked,
             onCheckedChange = onCheckedChange,
             thumbContent = {

@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.metrolist.music.R
+import com.metrolist.music.ui.theme.neoSwitchColors
 
 @Composable
 @Deprecated("Use Material3SettingsGroup instead :)")
@@ -107,6 +108,7 @@ fun SwitchPreference(
         icon = icon,
         trailingContent = {
             Switch(
+                colors = neoSwitchColors(),
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 enabled = isEnabled,

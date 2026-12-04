@@ -8,8 +8,9 @@
     <color name="widget_play_button_low_bg">#F5E84B</color>
     <color name="widget_play_button_low_icon">#111111</color>
     <color name="widget_mic_active_bg">#B8F35A</color>
-    <color name="widget_mic_pulse_ring">#994F378B</color>
-    <color name="widget_mic_pulse_ring_mid">#664F378B</color>
-    <color name="widget_mic_pulse_ring_low">#334F378B</color>
-    <color name="widget_mic_pulse_ring_fade">#1A4F378B</color>
+    <!-- Pulse rings are lime tints, matching the active mic button. -->
+    <color name="widget_mic_pulse_ring">#99B8F35A</color>
+    <color name="widget_mic_pulse_ring_mid">#66B8F35A</color>
+    <color name="widget_mic_pulse_ring_low">#33B8F35A</color>
+    <color name="widget_mic_pulse_ring_fade">#1AB8F35A</color>
 </resources>

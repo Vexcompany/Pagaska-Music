@@ -38,6 +38,7 @@ import com.metrolist.music.constants.LyricsRomanizeList
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberPreference
 
@@ -110,6 +111,7 @@ fun RomanizationSettings(
                     title = { Text(stringResource(R.string.lyrics_romanize_as_main)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = lyricsRomanizeAsMain,
                             onCheckedChange = onLyricsRomanizeAsMainChange,
                             thumbContent = {
@@ -129,6 +131,7 @@ fun RomanizationSettings(
                     title = { Text(stringResource(R.string.line_by_line_option_title)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = lyricsRomanizeCyrillicByLine,
                             onCheckedChange = onLyricsRomanizeCyrillicByLineChange,
                             thumbContent = {

@@ -17,7 +17,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -31,6 +30,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -179,6 +179,8 @@ import com.metrolist.music.ui.component.WavySlider
 import com.metrolist.music.ui.component.rememberBottomSheetState
 import com.metrolist.music.ui.menu.PlayerMenu
 import com.metrolist.music.ui.screens.settings.DarkMode
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.PlayerColorExtractor
 import com.metrolist.music.ui.theme.PlayerSliderColors
 import com.metrolist.music.ui.utils.ShowMediaInfo
@@ -825,8 +827,10 @@ fun BottomSheetPlayer(
             else -> {
                 if (useBlackBackground) {
                     Color.Black
+                } else if (useDarkTheme) {
+                    NeoBrutalismPalette.PanelDark
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainer
+                    NeoBrutalismPalette.Panel
                 }
             }
         }
@@ -947,12 +951,6 @@ fun BottomSheetPlayer(
             isPlaying = effectiveIsPlaying,
         )
         val controlsContent: @Composable ColumnScope.(MediaMetadata) -> Unit = { mediaMetadata ->
-            val playPauseRoundness by animateDpAsState(
-                targetValue = if (isPlaying) 24.dp else 36.dp,
-                animationSpec = tween(durationMillis = 90, easing = LinearEasing),
-                label = "playPauseRoundness",
-            )
-
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -1016,7 +1014,7 @@ fun BottomSheetPlayer(
                                         modifier =
                                             Modifier
                                                 .fillMaxSize()
-                                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                .background(if (useDarkTheme) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
@@ -1197,21 +1195,9 @@ fun BottomSheetPlayer(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 if (useNewPlayerDesign) {
-                    val shareShape =
-                        RoundedCornerShape(
-                            topStart = 50.dp,
-                            bottomStart = 50.dp,
-                            topEnd = 3.dp,
-                            bottomEnd = 3.dp,
-                        )
+                    val shareShape = RoundedCornerShape(NeoBrutalismMetrics.Corner)
 
-                    val favShape =
-                        RoundedCornerShape(
-                            topStart = 3.dp,
-                            bottomStart = 3.dp,
-                            topEnd = 50.dp,
-                            bottomEnd = 50.dp,
-                        )
+                    val favShape = RoundedCornerShape(NeoBrutalismMetrics.Corner)
 
                     val middleShape = RoundedCornerShape(3.dp)
 
@@ -1340,8 +1326,9 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .size(40.dp)
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                         .background(textButtonColor)
+                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                         .clickable { isFullScreen = !isFullScreen },
                             ) {
                                 Icon(
@@ -1359,8 +1346,9 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .size(40.dp)
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                         .background(textButtonColor)
+                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                         .clickable {
                                             val intent =
                                                 Intent().apply {
@@ -1396,8 +1384,9 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .size(40.dp)
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                         .background(textButtonColor)
+                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                         .clickable {
                                             menuState.show {
                                                 com.metrolist.music.ui.menu.LyricsMenu(
@@ -1662,7 +1651,7 @@ fun BottomSheetPlayer(
                             FilledIconButton(
                                 onClick = playerConnection::seekToPrevious,
                                 enabled = canSkipPrevious && !isListenTogetherGuest,
-                                shape = RoundedCornerShape(50),
+                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 interactionSource = backInteractionSource,
                                 colors =
                                     IconButtonDefaults.filledIconButtonColors(
@@ -1672,7 +1661,8 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .height(68.dp)
-                                        .weight(backButtonWeight),
+                                        .weight(backButtonWeight)
+                                        .border(NeoBrutalismMetrics.Border, sideButtonContentColor, RoundedCornerShape(NeoBrutalismMetrics.Corner)),
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.skip_previous),
@@ -1702,7 +1692,7 @@ fun BottomSheetPlayer(
                                         playerConnection.togglePlayPause()
                                     }
                                 },
-                                shape = RoundedCornerShape(50),
+                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 interactionSource = playPauseInteractionSource,
                                 colors =
                                     IconButtonDefaults.filledIconButtonColors(
@@ -1713,7 +1703,8 @@ fun BottomSheetPlayer(
                                     Modifier
                                         .height(68.dp)
                                         .weight(playPauseWeight)
-                                        .focusRequester(focusRequester),
+                                        .focusRequester(focusRequester)
+                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner)),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1754,7 +1745,7 @@ fun BottomSheetPlayer(
                             FilledIconButton(
                                 onClick = playerConnection::seekToNext,
                                 enabled = canSkipNext && !isListenTogetherGuest,
-                                shape = RoundedCornerShape(50),
+                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 interactionSource = nextInteractionSource,
                                 colors =
                                     IconButtonDefaults.filledIconButtonColors(
@@ -1764,7 +1755,8 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .height(68.dp)
-                                        .weight(nextButtonWeight),
+                                        .weight(nextButtonWeight)
+                                        .border(NeoBrutalismMetrics.Border, sideButtonContentColor, RoundedCornerShape(NeoBrutalismMetrics.Corner)),
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.skip_next),
@@ -1825,8 +1817,9 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .size(72.dp)
-                                        .clip(RoundedCornerShape(playPauseRoundness))
+                                        .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                         .background(textButtonColor)
+                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                         .clickable {
                                             if (isListenTogetherGuest) {
                                                 playerConnection.toggleMute()
@@ -2044,8 +2037,10 @@ fun BottomSheetPlayer(
                 background =
                     if (useBlackBackground) {
                         Color.Black
+                    } else if (useDarkTheme) {
+                        NeoBrutalismPalette.PanelDark
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainer
+                        NeoBrutalismPalette.Panel
                     },
                 onBackgroundColor = onBackgroundColor,
                 TextBackgroundColor = TextBackgroundColor,
@@ -2166,7 +2161,7 @@ fun InlineLyricsView(
         modifier =
             Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp)),
+                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner)),
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -2220,8 +2215,9 @@ fun MoreActionsButton(
         modifier =
             Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                 .background(textButtonColor)
+                .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
                 .clickable {
                     menuState.show {
                         PlayerMenu(
@@ -2263,8 +2259,9 @@ private fun PlayerMoreMenuButton(
         modifier =
             Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                 .background(textButtonColor)
+                .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
                 .clickable {
                     menuState.show {
                         PlayerMenu(

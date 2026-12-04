@@ -114,6 +114,7 @@ import com.metrolist.music.ui.component.shimmer.ButtonPlaceholder
 import com.metrolist.music.ui.component.shimmer.ListItemPlaceHolder
 import com.metrolist.music.ui.component.shimmer.ShimmerHost
 import com.metrolist.music.ui.component.shimmer.TextPlaceholder
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.menu.AlbumMenu
 import com.metrolist.music.ui.menu.SongMenu
 import com.metrolist.music.ui.menu.YouTubeAlbumMenu
@@ -372,7 +373,7 @@ fun ArtistScreen(
                                                         Color.Transparent
                                                     },
                                             ),
-                                        shape = RoundedCornerShape(50),
+                                        shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                         modifier = Modifier.height(40.dp),
                                     ) {
                                         Text(
@@ -395,7 +396,7 @@ fun ArtistScreen(
                                                     onClick = {
                                                         playerConnection.playQueue(YouTubeQueue(radioEndpoint))
                                                     },
-                                                    shape = RoundedCornerShape(50),
+                                                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                                     modifier = Modifier.height(40.dp),
                                                 ) {
                                                     Icon(
@@ -424,7 +425,7 @@ fun ArtistScreen(
                                                             .size(48.dp)
                                                             .background(
                                                                 MaterialTheme.colorScheme.primary,
-                                                                RoundedCornerShape(24.dp),
+                                                                RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                                             ),
                                                 ) {
                                                     Icon(

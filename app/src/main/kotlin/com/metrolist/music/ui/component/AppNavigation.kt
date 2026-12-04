@@ -12,8 +12,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -31,6 +33,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.metrolist.music.ui.screens.Screens
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -63,13 +67,12 @@ fun AppNavigationRail(
     pureBlack: Boolean = false,
     onSearchLongClick: (() -> Unit)? = null
 ) {
-    val containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
     val haptics = LocalHapticFeedback.current
     val viewConfiguration = LocalViewConfiguration.current
 
     NavigationRail(
-        modifier = modifier,
-        containerColor = containerColor
+        modifier = modifier.neoCard(surface = if (pureBlack) Color.Black else null),
+        containerColor = Color.Transparent
     ) {
         Spacer(modifier = Modifier.weight(1f))
 
@@ -120,6 +123,10 @@ fun AppNavigationRail(
                     // For search item, click is handled via InteractionSource
                 },
                 interactionSource = interactionSource,
+                colors = NavigationRailItemDefaults.colors(
+                    indicatorColor = NeoBrutalismPalette.Yellow,
+                    selectedIconColor = NeoBrutalismPalette.Ink,
+                ),
                 icon = {
                     Icon(
                         painter = painterResource(id = iconRes),
@@ -143,14 +150,13 @@ fun AppNavigationBar(
     slimNav: Boolean = false,
     onSearchLongClick: (() -> Unit)? = null
 ) {
-    val containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
     val contentColor = if (pureBlack) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
     val haptics = LocalHapticFeedback.current
     val viewConfiguration = LocalViewConfiguration.current
 
     NavigationBar(
-        modifier = modifier,
-        containerColor = containerColor,
+        modifier = modifier.neoCard(surface = if (pureBlack) Color.Black else null),
+        containerColor = Color.Transparent,
         contentColor = contentColor
     ) {
         navigationItems.forEach { screen ->
@@ -200,6 +206,11 @@ fun AppNavigationBar(
                     // For search item, click is handled via InteractionSource
                 },
                 interactionSource = interactionSource,
+                colors = NavigationBarItemDefaults.colors(
+                    indicatorColor = NeoBrutalismPalette.Yellow,
+                    selectedIconColor = NeoBrutalismPalette.Ink,
+                    selectedTextColor = NeoBrutalismPalette.Ink,
+                ),
                 icon = {
                     Icon(
                         painter = painterResource(id = iconRes),

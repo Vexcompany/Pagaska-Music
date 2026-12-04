@@ -100,6 +100,8 @@ import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.playback.CastConnectionHandler
 import com.metrolist.music.playback.PlayerConnection
 import com.metrolist.music.ui.screens.settings.DarkMode
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.joinToArtistString
 import com.metrolist.music.utils.rememberEnumPreference
@@ -290,7 +292,7 @@ private fun NewMiniPlayer(
 
     // Memoize colors
     val backgroundColor = when (miniPlayerBackground) {
-        MiniPlayerBackgroundStyle.DEFAULT    -> MaterialTheme.colorScheme.surfaceContainer
+        MiniPlayerBackgroundStyle.DEFAULT    -> if (useDarkTheme) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel
         MiniPlayerBackgroundStyle.TRANSPARENT -> Color.Black.copy(alpha = 0.25f)
         MiniPlayerBackgroundStyle.BLUR       -> MaterialTheme.colorScheme.surfaceContainer
         MiniPlayerBackgroundStyle.GRADIENT   -> MaterialTheme.colorScheme.surfaceContainer
@@ -382,9 +384,9 @@ private fun NewMiniPlayer(
                     .then(if (isTabletLandscape) Modifier.width(500.dp).align(Alignment.Center) else Modifier.fillMaxWidth())
                     .height(64.dp)
                     .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
-                    .clip(RoundedCornerShape(32.dp))
+                    .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                     .background(color = backgroundColor)
-                    .border(1.dp, outlineColor.copy(alpha = 0.3f), RoundedCornerShape(32.dp))
+                    .border(NeoBrutalismMetrics.Border, outlineColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
                     .clickable(
                         interactionSource = interactionSource,
                         indication = LocalIndication.current,
@@ -759,7 +761,7 @@ private fun LegacyMiniPlayer(
         }
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
 
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -769,12 +771,14 @@ private fun LegacyMiniPlayer(
                 .then(if (isTabletLandscape) Modifier.width(500.dp) else Modifier.fillMaxWidth())
                 .height(MiniPlayerHeight)
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .clip(RoundedCornerShape(topStart = NeoBrutalismMetrics.Corner, topEnd = NeoBrutalismMetrics.Corner))
                 .background(
                     if (pureBlack && isSystemInDarkTheme()) {
                         Color.Black
+                    } else if (isSystemInDarkTheme()) {
+                        NeoBrutalismPalette.PanelDark
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainer
+                        NeoBrutalismPalette.Panel
                     },
                 ).clickable(
                     interactionSource = interactionSource,
@@ -981,7 +985,7 @@ private fun LegacyMiniMediaInfo(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel),
             )
 
             val thumbnailUrl =
@@ -1068,14 +1072,14 @@ private fun SubscribeButton(
         modifier =
             Modifier
                 .size(40.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                 .border(
-                    width = 1.dp,
-                    color = if (isSubscribed) primaryColor.copy(alpha = 0.5f) else outlineColor.copy(alpha = 0.3f),
-                    shape = CircleShape,
+                    width = NeoBrutalismMetrics.Border,
+                    color = if (isSubscribed) primaryColor else outlineColor,
+                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                 ).background(
                     color = if (isSubscribed) primaryColor.copy(alpha = 0.1f) else Color.Transparent,
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                 ).clickable {
                     database.transaction {
                         val artist = libraryArtist?.artist
@@ -1119,15 +1123,15 @@ private fun AddToPlaylistButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(40.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
             .border(
-                width = 1.dp,
-                color = outlineColor.copy(alpha = 0.3f),
-                shape = CircleShape,
+                width = NeoBrutalismMetrics.Border,
+                color = outlineColor,
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
             )
             .background(
                 color = Color.Transparent,
-                shape = CircleShape,
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
             )
             .clickable { onClick() },
     ) {
@@ -1159,14 +1163,14 @@ private fun FavoriteButton(
         modifier =
             Modifier
                 .size(40.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                 .border(
-                    width = 1.dp,
-                    color = if (isLiked) errorColor.copy(alpha = 0.5f) else outlineColor.copy(alpha = 0.3f),
-                    shape = CircleShape,
+                    width = NeoBrutalismMetrics.Border,
+                    color = if (isLiked) errorColor else outlineColor,
+                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                 ).background(
                     color = if (isLiked) errorColor.copy(alpha = 0.1f) else Color.Transparent,
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                 ).clickable { playerConnection.service.toggleLike() },
     ) {
         Icon(

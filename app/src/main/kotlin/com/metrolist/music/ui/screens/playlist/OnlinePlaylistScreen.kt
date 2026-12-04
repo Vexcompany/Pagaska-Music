@@ -97,6 +97,8 @@ import com.metrolist.music.ui.component.ExpandableText
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.ui.component.YouTubeListItem
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.menu.YouTubePlaylistMenu
 import com.metrolist.music.ui.menu.YouTubeSelectionSongMenu
 import com.metrolist.music.ui.menu.YouTubeSongMenu
@@ -510,11 +512,7 @@ private fun OnlinePlaylistHeader(
             modifier =
                 Modifier
                     .size(240.dp)
-                    .shadow(
-                        elevation = 24.dp,
-                        shape = RoundedCornerShape(3.dp),
-                        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                    ),
+                    .neoCard(),
             shape = RoundedCornerShape(3.dp),
         ) {
             AsyncImage(
@@ -658,9 +656,9 @@ private fun OnlinePlaylistHeader(
                         }
                     }
                 },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                color = Color.Transparent,
+                modifier = Modifier.size(48.dp).neoCard(),
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -698,8 +696,8 @@ private fun OnlinePlaylistHeader(
                     }
                 },
                 color = MaterialTheme.colorScheme.primary,
-                shape = CircleShape,
-                modifier = Modifier.size(72.dp),
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                modifier = Modifier.size(72.dp).neoCard(),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -726,9 +724,9 @@ private fun OnlinePlaylistHeader(
                         )
                     }
                 },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                color = Color.Transparent,
+                modifier = Modifier.size(48.dp).neoCard(),
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
