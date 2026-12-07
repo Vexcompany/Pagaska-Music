@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SliderColors
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -22,13 +21,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.metrolist.music.ui.theme.neoSliderColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerSliderTrack(
     sliderState: SliderState,
     modifier: Modifier = Modifier,
-    colors: SliderColors = SliderDefaults.colors(),
+    colors: SliderColors = neoSliderColors(),
     trackHeight: Dp = 10.dp
 ) {
     val inactiveTrackColor = colors.inactiveTrackColor
@@ -80,7 +80,7 @@ private fun DrawScope.drawTrack(
         sliderStart,
         sliderEnd,
         trackStrokeWidth,
-        StrokeCap.Round
+        StrokeCap.Butt
     )
     val sliderValueEnd = Offset(
         sliderStart.x +
@@ -97,7 +97,7 @@ private fun DrawScope.drawTrack(
         sliderValueStart,
         sliderValueEnd,
         trackStrokeWidth,
-        StrokeCap.Round
+        StrokeCap.Butt
     )
     for (tick in tickFractions) {
         val outsideFraction = tick > activeRangeEnd || tick < activeRangeStart

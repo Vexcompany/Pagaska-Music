@@ -44,6 +44,7 @@ import com.metrolist.music.constants.UpdateNotificationsEnabledKey
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.Updater
 import com.metrolist.music.utils.rememberPreference
@@ -142,6 +143,7 @@ fun UpdaterScreen(
                             icon = painterResource(R.drawable.update),
                             trailingContent = {
                                 Switch(
+                                    colors = neoSwitchColors(),
                                     checked = checkForUpdates,
                                     onCheckedChange = onCheckForUpdatesChange,
                                 )
@@ -157,6 +159,7 @@ fun UpdaterScreen(
                                 icon = painterResource(R.drawable.notification),
                                 trailingContent = {
                                     Switch(
+                                        colors = neoSwitchColors(),
                                         checked = updateNotifications,
                                         onCheckedChange = onUpdateNotificationsChange,
                                     )

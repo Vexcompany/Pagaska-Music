@@ -138,6 +138,8 @@ import com.metrolist.music.ui.component.OverlayEditButton
 import com.metrolist.music.ui.component.SongListItem
 import com.metrolist.music.ui.component.SortHeader
 import com.metrolist.music.ui.component.TextFieldDialog
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.menu.CustomThumbnailMenu
 import com.metrolist.music.ui.menu.LocalPlaylistMenu
 import com.metrolist.music.ui.menu.SelectionSongMenu
@@ -1063,12 +1065,9 @@ fun LocalPlaylistHeader(
                         modifier =
                             Modifier
                                 .size(240.dp)
-                                .shadow(
-                                    elevation = 16.dp,
-                                    shape = RoundedCornerShape(3.dp),
-                                ),
+                                .neoCard(),
                         shape = RoundedCornerShape(3.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = Color.Transparent,
                     ) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -1089,11 +1088,7 @@ fun LocalPlaylistHeader(
                         modifier =
                             Modifier
                                 .size(240.dp)
-                                .shadow(
-                                    elevation = 24.dp,
-                                    shape = RoundedCornerShape(3.dp),
-                                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                                ),
+                                .neoCard(),
                         shape = RoundedCornerShape(3.dp),
                     ) {
                         AsyncImage(
@@ -1158,11 +1153,7 @@ fun LocalPlaylistHeader(
                         modifier =
                             Modifier
                                 .size(240.dp)
-                                .shadow(
-                                    elevation = 24.dp,
-                                    shape = RoundedCornerShape(3.dp),
-                                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                                ),
+                                .neoCard(),
                         shape = RoundedCornerShape(3.dp),
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -1338,9 +1329,9 @@ fun LocalPlaylistHeader(
                         ),
                     )
                 },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                color = Color.Transparent,
+                modifier = Modifier.size(48.dp).neoCard(),
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -1365,8 +1356,8 @@ fun LocalPlaylistHeader(
                     )
                 },
                 color = MaterialTheme.colorScheme.primary,
-                shape = CircleShape,
-                modifier = Modifier.size(72.dp),
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                modifier = Modifier.size(72.dp).neoCard(),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -1458,9 +1449,9 @@ fun LocalPlaylistHeader(
                         )
                     }
                 },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                color = Color.Transparent,
+                modifier = Modifier.size(48.dp).neoCard(),
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -1484,9 +1475,9 @@ private fun MetadataChip(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+        modifier = modifier.neoCard(),
+        shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+        color = Color.Transparent,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

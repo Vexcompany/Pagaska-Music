@@ -42,6 +42,7 @@ import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberPreference
 
@@ -160,6 +161,7 @@ fun PrivacySettings(
                     title = { Text(stringResource(R.string.pause_listen_history)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = pauseListenHistory,
                             onCheckedChange = onPauseListenHistoryChange,
                             thumbContent = {
@@ -193,6 +195,7 @@ fun PrivacySettings(
                     title = { Text(stringResource(R.string.pause_search_history)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = pauseSearchHistory,
                             onCheckedChange = onPauseSearchHistoryChange,
                             thumbContent = {
@@ -227,6 +230,7 @@ fun PrivacySettings(
                     description = { Text(stringResource(R.string.disable_screenshot_desc)) },
                     trailingContent = {
                         Switch(
+                            colors = neoSwitchColors(),
                             checked = disableScreenshot,
                             onCheckedChange = onDisableScreenshotChange,
                             thumbContent = {

@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +81,9 @@ import com.metrolist.music.db.entities.SpeedDialItem
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.ui.component.ChipsRow
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoPanel
 import com.metrolist.music.ui.component.HideOnScrollFAB
 import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.ui.component.Material3MenuGroup
@@ -182,19 +186,23 @@ fun LibraryPodcastsScreen(
                 FilterChip(
                     label = { Text(stringResource(R.string.filter_podcasts)) },
                     selected = true,
-                    colors =
-                        FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                        ),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.Transparent,
+                        selectedContainerColor = Color.Transparent,
+                        labelColor = NeoBrutalismPalette.Ink,
+                        selectedLabelColor = NeoBrutalismPalette.Ink,
+                        selectedLeadingIconColor = NeoBrutalismPalette.Ink,
+                    ),
                     onClick = onDeselect,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                     border = null,
                     leadingIcon = {
-                        Icon(
-                            painter = painterResource(R.drawable.close),
-                            contentDescription = stringResource(R.string.close_chip),
-                        )
+                        Icon(painter = painterResource(R.drawable.close), contentDescription = stringResource(R.string.close_chip))
                     },
+                    modifier = Modifier.neoPanel(
+                        surface = NeoBrutalismPalette.Yellow,
+                        shadowOffset = NeoBrutalismMetrics.SmallShadowOffset,
+                    ),
                 )
                 ChipsRow(
                     chips =
