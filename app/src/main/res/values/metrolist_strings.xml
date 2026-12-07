@@ -71,6 +71,12 @@
     <string name="now_playing">Now Playing</string>
 
     <string name="lyrics">Lyrics</string>
+    <string name="lock_screen_lyrics">Lyrics on lock screen</string>
+    <string name="lock_screen_lyrics_desc">Show synced lyrics on the lock screen while a song is playing</string>
+    <string name="lock_screen_permission_title">Allow display over other apps</string>
+    <string name="lock_screen_permission_desc">Needed so Pagaska can show lyrics when the screen turns off. Without it, only the system media notification appears.</string>
+    <string name="lock_screen_chinese_phones_hint">On Xiaomi, Oppo, Vivo, Realme and Huawei phones, also allow: autostart for Pagaska, turn off battery optimisation for Pagaska, and enable “Show on lock screen” in App info — that permission is separate from “Display over other apps”. Without these, the lock screen may not appear even when everything above is allowed.</string>
+    <string name="lock_screen_swipe_up_hint">Swipe up to unlock</string>
     <string name="close">Close</string>
     <string name="hide_player_thumbnail">Hide player thumbnail</string>
     <string name="hide_player_thumbnail_desc">Replace the album artwork with the app logo in the player</string>

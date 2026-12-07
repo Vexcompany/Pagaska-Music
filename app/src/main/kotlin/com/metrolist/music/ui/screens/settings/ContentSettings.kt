@@ -68,6 +68,7 @@ import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.constants.HideYoutubeShortsKey
 import com.metrolist.music.constants.LanguageCodeToName
+import com.metrolist.music.constants.LyricsLockScreenKey
 import com.metrolist.music.constants.LyricsProviderOrderKey
 import com.metrolist.music.constants.ProxyEnabledKey
 import com.metrolist.music.constants.ProxyPasswordKey
@@ -125,6 +126,8 @@ fun ContentSettings(
     val (enableBetterLyrics, onEnableBetterLyricsChange) = rememberPreference(key = EnableBetterLyricsKey, defaultValue = true)
     val (enablePaxsenix, onEnablePaxsenixChange) = rememberPreference(key = EnablePaxsenixKey, defaultValue = true)
     val (enableLyricsPlus, onEnableLyricsPlusChange) = rememberPreference(key = EnableLyricsPlus, defaultValue = true)
+    val (lyricsLockScreen, onLyricsLockScreenChange) =
+        rememberPreference(key = LyricsLockScreenKey, defaultValue = false)
     val (lyricsProviderOrder, onLyricsProviderOrderChange) = rememberPreference(
         key = LyricsProviderOrderKey,
         defaultValue = LyricsProviderRegistry.serializeProviderOrder(LyricsProviderRegistry.getDefaultProviderOrder())
@@ -935,9 +938,76 @@ fun ContentSettings(
                     icon = painterResource(R.drawable.language_korean_latin),
                     title = { Text(stringResource(R.string.lyrics_romanization)) },
                     onClick = { navController.navigate("settings/content/romanization") }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.lyrics),
+                    title = { Text(stringResource(R.string.lock_screen_lyrics)) },
+                    description = { Text(stringResource(R.string.lock_screen_lyrics_desc)) },
+                    trailingContent = {
+                        Switch(
+                            colors = neoSwitchColors(),
+                            checked = lyricsLockScreen,
+                            onCheckedChange = { enabled ->
+                                onLyricsLockScreenChange(enabled)
+                                // L5: ask proactively, once, when the toggle is turned on.
+                                if (enabled && !Settings.canDrawOverlays(context)) {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            "package:${context.packageName}".toUri(),
+                                        ),
+                                    )
+                                }
+                            },
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (lyricsLockScreen) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                                )
+                            },
+                        )
+                    },
+                    onClick = { onLyricsLockScreenChange(!lyricsLockScreen) },
                 )
             )
         )
+
+        AnimatedVisibility(visible = lyricsLockScreen) {
+            Column {
+                if (!Settings.canDrawOverlays(context)) {
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.lyrics),
+                        title = { Text(stringResource(R.string.lock_screen_permission_title)) },
+                        description = { Text(stringResource(R.string.lock_screen_permission_desc)) },
+                        onClick = {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    "package:${context.packageName}".toUri(),
+                                ),
+                            )
+                        },
+                    )
+                }
+                // Always visible while the toggle is on: the Chinese-OEM hint.
+                // No brand detection in code (L3: release with a note) — this
+                // text is shown to everyone, it only matters on some phones.
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.lyrics),
+                    title = { Text(stringResource(R.string.lock_screen_chinese_phones_hint)) },
+                    onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = "package:${context.packageName}".toUri()
+                            },
+                        )
+                    },
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(27.dp))
 
