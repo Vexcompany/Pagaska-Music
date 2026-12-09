@@ -82,15 +82,26 @@ object LockScreenLauncher {
 
     private var activityRef: WeakReference<LockScreenActivity>? = null
 
+    /**
+     * Called whenever the lock screen activity appears or disappears
+     * (setActivity on create, clearActivity on destroy). MusicService sets
+     * this to re-render Pagaska Island, so the Island hides while the
+     * lock screen lyrics are showing and returns when they are gone.
+     * Invoked on the main thread (activity lifecycle callbacks).
+     */
+    var onVisibilityChanged: (() -> Unit)? = null
+
     /** Called from LockScreenActivity.onCreate(). */
     fun setActivity(activity: LockScreenActivity) {
         activityRef = WeakReference(activity)
+        onVisibilityChanged?.invoke()
     }
 
     /** Called from LockScreenActivity.onDestroy(). */
     fun clearActivity(activity: LockScreenActivity) {
         if (activityRef?.get() === activity) {
             activityRef = null
+            onVisibilityChanged?.invoke()
         }
     }
 

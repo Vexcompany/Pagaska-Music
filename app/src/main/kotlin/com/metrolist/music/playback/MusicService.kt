@@ -628,6 +628,11 @@ class MusicService :
     override fun onCreate() {
         super.onCreate()
         pagaskaIslandController = PagaskaIslandController(this, playerFlow)
+        // Island vs lock screen: hide the Island while the lock screen
+        // lyrics are showing, bring it back when they are gone.
+        LockScreenLauncher.onVisibilityChanged = {
+            pagaskaIslandController?.onLockScreenVisibilityChanged()
+        }
         isRunning = true
         shutdownDeferred = kotlinx.coroutines.CompletableDeferred<Unit>()
 
@@ -4391,6 +4396,7 @@ class MusicService :
         }
         LockScreenLauncher.playbackGate = null
         LockScreenLauncher.setEnabled(false)
+        LockScreenLauncher.onVisibilityChanged = null
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         castConnectionHandler?.release()
         if (dataStore.get(PersistentQueueKey, true)) {
