@@ -58,6 +58,12 @@
     <string name="sort_by_last_updated">Tanggal diperbarui</string>
     <string name="link_copied">Link disalin ke papan klip</string>
     <string name="lyrics">Lirik</string>
+    <string name="lock_screen_lyrics">Lirik di layar kunci</string>
+    <string name="lock_screen_lyrics_desc">Tampilkan lirik tersinkron di layar kunci saat lagu diputar</string>
+    <string name="lock_screen_permission_title">Izinkan tampil di atas aplikasi lain</string>
+    <string name="lock_screen_permission_desc">Diperlukan agar Pagaska bisa menampilkan lirik saat layar mati. Tanpa izin ini, hanya notifikasi media sistem yang muncul.</string>
+    <string name="lock_screen_chinese_phones_hint">Di HP Xiaomi, Oppo, Vivo, Realme, dan Huawei, aktifkan juga: autostart untuk Pagaska, matikan optimasi baterai untuk Pagaska, dan izinkan “Tampilkan di layar kunci” di Info aplikasi — izin ini terpisah dari “Tampilkan di atas aplikasi lain”. Tanpa ini, lirik lock screen bisa tidak muncul walau semua izin di atas sudah diberikan.</string>
+    <string name="lock_screen_swipe_up_hint">Geser ke atas untuk membuka</string>
     <string name="already_in_playlist">Sudah ada di playlist:</string>
     <string name="player_background_style">Gaya latar belakang pemutar musik</string>
     <string name="my_top">Teratas Saya</string>

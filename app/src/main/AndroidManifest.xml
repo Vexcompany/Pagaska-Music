@@ -250,6 +250,15 @@
             android:noHistory="true"
             android:theme="@style/Theme.Metrolist.Transparent" />
 
+        <activity
+            android:name=".ui.screens.lockscreen.LockScreenActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.metrolist.music.lockscreen"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.Metrolist" />
+
         <service
             android:name=".playback.MusicService"
             android:exported="true"

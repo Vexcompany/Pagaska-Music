@@ -45,6 +45,7 @@ import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.constants.PagaskaIslandEnabledKey
 import com.metrolist.music.constants.PagaskaIslandPositionKey
+import com.metrolist.music.playback.lockscreen.LockScreenLauncher
 import com.metrolist.music.utils.dataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -180,6 +181,15 @@ internal class PagaskaIslandController(
 
     private fun render() {
         if (!enabled || !Settings.canDrawOverlays(context)) {
+            removeOverlay()
+            return
+        }
+        // The Island is a system overlay: without this gate it would float
+        // over the lock screen lyrics. Hide it (card and bubble alike —
+        // removeOverlay() drops the whole window) while
+        // LockScreenActivity exists; render() recreates it when the
+        // activity is gone (LockScreenLauncher.onVisibilityChanged).
+        if (LockScreenLauncher.isShowing()) {
             removeOverlay()
             return
         }
@@ -720,6 +730,17 @@ internal class PagaskaIslandController(
         previousButton = null
         nextButton = null
         runCatching { windowManager.removeViewImmediate(view) }
+    }
+
+    /**
+     * Called by MusicService when the lock screen activity appears or
+     * disappears (via LockScreenLauncher.onVisibilityChanged). Re-runs
+     * render(): the Island hides while the lock screen lyrics are showing
+     * and returns when they are gone. Posted to the main thread because
+     * render() touches the overlay views.
+     */
+    fun onLockScreenVisibilityChanged() {
+        mainHandler.post { render() }
     }
 
     fun release() {

@@ -201,6 +201,8 @@ import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.playback.alarm.MusicAlarmScheduler
 import com.metrolist.music.playback.alarm.MusicAlarmStore
 import com.metrolist.music.playback.audio.SilenceDetectorAudioProcessor
+import com.metrolist.music.playback.lockscreen.LockScreenLauncher
+import com.metrolist.music.playback.lockscreen.LockScreenReceiver
 import com.metrolist.music.playback.queues.EmptyQueue
 import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.playback.queues.Queue
@@ -210,6 +212,7 @@ import com.metrolist.music.playback.queues.filterExplicit
 import com.metrolist.music.playback.queues.filterVideoSongs
 import com.metrolist.music.constants.LoudnessLevel
 import com.metrolist.music.constants.LoudnessLevelKey
+import com.metrolist.music.constants.LyricsLockScreenKey
 import com.metrolist.music.utils.CoilBitmapLoader
 import com.metrolist.music.utils.NetworkConnectivityObserver
 import com.metrolist.music.utils.ScrobbleManager
@@ -573,6 +576,9 @@ class MusicService :
     var castConnectionHandler: CastConnectionHandler? = null
         private set
 
+    private val lockScreenReceiver = LockScreenReceiver()
+    private var lockScreenReceiverRegistered = false
+
     private val screenStateReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(
@@ -622,6 +628,11 @@ class MusicService :
     override fun onCreate() {
         super.onCreate()
         pagaskaIslandController = PagaskaIslandController(this, playerFlow)
+        // Island vs lock screen: hide the Island while the lock screen
+        // lyrics are showing, bring it back when they are gone.
+        LockScreenLauncher.onVisibilityChanged = {
+            pagaskaIslandController?.onLockScreenVisibilityChanged()
+        }
         isRunning = true
         shutdownDeferred = kotlinx.coroutines.CompletableDeferred<Unit>()
 
@@ -764,6 +775,34 @@ class MusicService :
                 addAction(Intent.ACTION_SCREEN_OFF)
             }
         registerReceiver(screenStateReceiver, screenStateFilter)
+
+        // Lockscreen: playback gate for LockScreenLauncher. Evaluated later, on
+        // SCREEN_OFF, so it is safe that the player may not be initialised yet
+        // at registration time.
+        LockScreenLauncher.playbackGate =
+            LockScreenLauncher.PlaybackGate {
+                if (!::player.isInitialized) {
+                    false
+                } else {
+                    player.playbackState != Player.STATE_IDLE &&
+                        player.playbackState != Player.STATE_ENDED &&
+                        player.isPlaying
+                }
+            }
+
+        // Observe the toggle: enable/disable the feature and (un)register the
+        // receiver to match. Collector pattern copied from the existing
+        // dataStore.data.map { ... }.distinctUntilChanged().collect { ... }
+        // blocks in this file.
+        scope.launch {
+            dataStore.data
+                .map { it[LyricsLockScreenKey] ?: false }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    LockScreenLauncher.setEnabled(enabled)
+                    updateLockScreenReceiver(enabled)
+                }
+        }
 
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
 
@@ -4302,6 +4341,26 @@ class MusicService :
             false
         }
 
+    private fun updateLockScreenReceiver(enabled: Boolean) {
+        if (enabled && !lockScreenReceiverRegistered) {
+            try {
+                registerReceiver(lockScreenReceiver, LockScreenReceiver.newIntentFilter())
+                lockScreenReceiverRegistered = true
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Could not register LockScreenReceiver")
+            }
+        } else if (!enabled && lockScreenReceiverRegistered) {
+            try {
+                unregisterReceiver(lockScreenReceiver)
+            } catch (e: Exception) {
+                // Already unregistered; ignore.
+            } finally {
+                lockScreenReceiverRegistered = false
+            }
+            LockScreenLauncher.maybeHide()
+        }
+    }
+
     override fun onDestroy() {
         pagaskaIslandController?.release()
         pagaskaIslandController = null
@@ -4328,6 +4387,16 @@ class MusicService :
             unregisterReceiver(screenStateReceiver)
         } catch (e: Exception) {
         }
+        try {
+            if (lockScreenReceiverRegistered) {
+                unregisterReceiver(lockScreenReceiver)
+                lockScreenReceiverRegistered = false
+            }
+        } catch (e: Exception) {
+        }
+        LockScreenLauncher.playbackGate = null
+        LockScreenLauncher.setEnabled(false)
+        LockScreenLauncher.onVisibilityChanged = null
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         castConnectionHandler?.release()
         if (dataStore.get(PersistentQueueKey, true)) {
