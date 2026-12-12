@@ -29,9 +29,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -46,9 +48,23 @@ class OnlineSearchSuggestionViewModel
         private val _viewState = MutableStateFlow(SearchSuggestionViewState())
         val viewState = _viewState.asStateFlow()
 
+        // Pemicu ulang pengambilan saran online (audit §4): StateFlow hanya
+        // memancarkan saat nilainya berubah, jadi retry untuk query yang sama
+        // butuh pemicu terpisah — `query.value = query.value` tidak akan
+        // memancarkan ulang. Dipakai [retrySuggestions].
+        private val retrySuggestionsTick = MutableStateFlow(0)
+
+        /**
+         * Minta ulang saran pencarian online untuk query saat ini.
+         * Dipakai tombol "Coba lagi" saat [SearchSuggestionViewState.suggestionsFailed] true.
+         */
+        fun retrySuggestions() {
+            retrySuggestionsTick.value += 1
+        }
+
         init {
             viewModelScope.launch {
-                query
+                combine(query, retrySuggestionsTick) { query, _ -> query }
                     .flatMapLatest { query ->
                         if (query.isEmpty()) {
                             database.searchHistory().map { history ->
@@ -75,7 +91,22 @@ class OnlineSearchSuggestionViewModel
                                         )
                                     }
                             } else {
-                                val result = YouTube.searchSuggestions(query).getOrNull()
+                                // Hardening (audit §4): kegagalan searchSuggestions
+                                // sebelumnya ditelan diam-diam oleh .getOrNull() —
+                                // user hanya melihat riwayat tanpa tahu saran online
+                                // gagal dimuat. Kini kegagalan dicatat ke log DAN
+                                // dilaporkan lewat state (suggestionsFailed) supaya
+                                // UI bisa menampilkan status + tombol "Coba lagi".
+                                // Perilaku sukses tidak berubah.
+                                val suggestionsResult = YouTube.searchSuggestions(query)
+                                if (suggestionsResult.isFailure) {
+                                    Timber.e(
+                                        suggestionsResult.exceptionOrNull(),
+                                        "Gagal memuat saran pencarian online untuk \"%s\"",
+                                        query,
+                                    )
+                                }
+                                val result = suggestionsResult.getOrNull()
                                 val hideExplicit = context.dataStore.get(HideExplicitKey, false)
                                 val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
 
@@ -98,6 +129,7 @@ class OnlineSearchSuggestionViewModel
                                                     ?.filterExplicit(hideExplicit)
                                                     ?.filterVideoSongs(hideVideoSongs)
                                                     .orEmpty(),
+                                            suggestionsFailed = suggestionsResult.isFailure,
                                         )
                                     }
                             }
@@ -168,4 +200,8 @@ data class SearchSuggestionViewState(
     val items: List<YTItem> = emptyList(),
     val parsedUrlItem: YTItem? = null,
     val isUrlQuery: Boolean = false,
+    // True bila pemanggilan YouTube.searchSuggestions() terakhir gagal.
+    // Dipakai UI (OnlineSearchScreen) untuk menampilkan status + retry;
+    // default false (query kosong / URL / sukses).
+    val suggestionsFailed: Boolean = false,
 )

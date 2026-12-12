@@ -11,6 +11,8 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
@@ -25,6 +27,23 @@ import com.materialkolor.rememberDynamicColorScheme
 import com.materialkolor.score.Score
 
 val DefaultThemeColor = NeoBrutalismPalette.Yellow
+
+/**
+ * Tema gelap/terang yang benar-benar dipakai aplikasi, seperti yang dihitung
+ * MainActivity dari pengaturan DarkMode pengguna (AUTO = ikut sistem,
+ * ON/OFF = dipaksa). Nilai ini yang diteruskan ke MetrolistTheme.
+ *
+ * JANGAN pakai isSystemInDarkTheme untuk memilih warna permukaan di
+ * komponen: saat pengguna memaksa tema terang sementara sistem HP gelap (atau
+ * sebaliknya), nilai sistem berbeda dari tema yang sedang tampil — permukaan
+ * jadi gelap (#242424) sementara warna teksnya dari skema terang (Ink),
+ * sehingga teks hitam di atas permukaan gelap dan tidak terbaca. Komponen
+ * Neo Brutalism membaca nilai ini lewat isPagaskaDarkTheme.
+ *
+ * Nilai null berarti tidak ada MetrolistTheme di atas composable ini
+ * (mis. overlay di luar Activity); pemakai boleh fallback ke sistem.
+ */
+val LocalPagaskaDarkTheme = compositionLocalOf<Boolean?> { null }
 
 @Composable
 fun MetrolistTheme(
@@ -77,18 +96,20 @@ fun MetrolistTheme(
     }
 
     // Use standard MaterialTheme instead of MaterialExpressiveTheme
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = AppTypography,
-        shapes = Shapes(
-            extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-            small = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-            medium = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
-            large = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-            extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-        ),
-        content = content
-    )
+    CompositionLocalProvider(LocalPagaskaDarkTheme provides darkTheme) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = AppTypography,
+            shapes = Shapes(
+                extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
+                small = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
+                medium = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
+                large = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+                extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+            ),
+            content = content
+        )
+    }
 }
 
 fun Bitmap.extractThemeColor(): Color {

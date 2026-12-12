@@ -5,6 +5,8 @@
 
 package com.metrolist.music.ui.screens.search
 
+import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.asPaddingValues
@@ -41,6 +43,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -86,6 +89,7 @@ fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
     val isPlayerExpanded = LocalIsPlayerExpanded.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -175,6 +179,30 @@ fun SearchScreen(
         }
     }
 
+    // Label mode pencarian (audit §4): toggle sebelumnya hanya ikon tanpa teks
+    // dan tanpa contentDescription, sehingga mode LOKAL bisa aktif tanpa sadar
+    // (sekali tertekan, tersimpan persisten) dan hasil yang tampil dikira hasil
+    // YouTube Music. Tiap pergantian mode kini menampilkan label + toast.
+    // Catatan: label masih literal karena belum ada string resource pendek
+    // ("Pustaka" / "YouTube Music") — pindahkan ke values/strings.xml
+    // (mis. search_mode_library / search_mode_online) saat menyiapkan PR.
+    fun toggleSearchSource() {
+        searchSource =
+            if (searchSource == SearchSource.ONLINE) {
+                SearchSource.LOCAL
+            } else {
+                SearchSource.ONLINE
+            }
+        Toast.makeText(
+            context,
+            when (searchSource) {
+                SearchSource.LOCAL -> "Mode pencarian: Pustaka"
+                SearchSource.ONLINE -> "Mode pencarian: YouTube Music"
+            },
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
     val onSearch: (String) -> Unit = { searchQuery -> handleSearch(searchQuery) }
 
     val onSearchFromSuggestion: (String) -> Unit = { searchQuery -> handleSearch(searchQuery) }
@@ -241,27 +269,43 @@ fun SearchScreen(
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = {
-                                    searchSource =
-                                        if (searchSource == SearchSource.ONLINE) {
-                                            SearchSource.LOCAL
-                                        } else {
-                                            SearchSource.ONLINE
-                                        }
-                                },
+                            // Label mode pencarian (audit §4): teks "Pustaka" /
+                            // "YouTube Music" di samping ikon, supaya user selalu
+                            // tahu sedang di mode apa. Label + ikon sama-sama
+                            // memanggil toggleSearchSource() (label + toast).
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { toggleSearchSource() },
                             ) {
-                                Icon(
-                                    painter =
-                                        painterResource(
-                                            when (searchSource) {
-                                                SearchSource.LOCAL -> R.drawable.library_music
-                                                SearchSource.ONLINE -> R.drawable.language
-                                            },
-                                        ),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
+                                Text(
+                                    text =
+                                        when (searchSource) {
+                                            SearchSource.LOCAL -> "Pustaka"
+                                            SearchSource.ONLINE -> "YouTube Music"
+                                        },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
                                 )
+                                IconButton(
+                                    onClick = { toggleSearchSource() },
+                                ) {
+                                    Icon(
+                                        painter =
+                                            painterResource(
+                                                when (searchSource) {
+                                                    SearchSource.LOCAL -> R.drawable.library_music
+                                                    SearchSource.ONLINE -> R.drawable.language
+                                                },
+                                            ),
+                                        contentDescription =
+                                            when (searchSource) {
+                                                SearchSource.LOCAL -> "Pustaka"
+                                                SearchSource.ONLINE -> "YouTube Music"
+                                            },
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
                             }
                         }
                     }

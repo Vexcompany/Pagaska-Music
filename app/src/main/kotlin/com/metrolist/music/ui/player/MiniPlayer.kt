@@ -102,6 +102,7 @@ import com.metrolist.music.playback.PlayerConnection
 import com.metrolist.music.ui.screens.settings.DarkMode
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.joinToArtistString
 import com.metrolist.music.utils.rememberEnumPreference
@@ -384,9 +385,15 @@ private fun NewMiniPlayer(
                     .then(if (isTabletLandscape) Modifier.width(500.dp).align(Alignment.Center) else Modifier.fillMaxWidth())
                     .height(64.dp)
                     .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
-                    .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                    .background(color = backgroundColor)
-                    .border(NeoBrutalismMetrics.Border, outlineColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
+                    // Kartu Neo Brutalism (audit §5): menggantikan clip +
+                    // background + border manual. Warna permukaan dan outline
+                    // dipertahankan apa adanya (termasuk varian BLUR/GRADIENT/
+                    // TRANSPARENT/PURE_BLACK); shadow hard 2dp, pressed 1dp.
+                    .neoCard(
+                        surface = backgroundColor,
+                        outline = outlineColor,
+                        interactionSource = interactionSource,
+                    )
                     .clickable(
                         interactionSource = interactionSource,
                         indication = LocalIndication.current,

@@ -5,6 +5,7 @@
 
 package com.metrolist.music.ui.player
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -32,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.PlaybackException
 import com.metrolist.music.R
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoButton
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -155,13 +160,20 @@ fun PlaybackError(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Retry button
+        // Retry button — Neo Brutalism (audit §5): permukaan kuning + border
+        // Ink + hard shadow lewat neoButton (pressed 2dp -> 1dp). Button M3
+        // dibuat transparan supaya permukaan neoButton yang terlihat; ikon +
+        // teks memakai Ink di atas kuning.
+        val retryInteractionSource = remember { MutableInteractionSource() }
         Button(
             onClick = retry,
-            shape = RoundedCornerShape(20.dp),
+            interactionSource = retryInteractionSource,
+            shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
-            )
+                containerColor = Color.Transparent,
+                contentColor = NeoBrutalismPalette.Ink
+            ),
+            modifier = Modifier.neoButton(interactionSource = retryInteractionSource),
         ) {
             Icon(
                 painter = painterResource(R.drawable.replay),
