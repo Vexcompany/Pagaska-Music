@@ -47,6 +47,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -343,22 +344,35 @@ inline fun ListItem(
                 }
             }
         }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 6.dp)
+        // Judul, subtitle, dan ikon badge (pustaka/unduhan/eksplisit) mewarisi
+        // warna konten ini. Saat item aktif/terpilih, permukaannya kuning/lime
+        // sehingga teks krem + ikon krem tidak terbaca (kontras 1,03:1 / 1,17:1
+        // menurut audit §5); di situ pakai Ink (14,86:1 di atas kuning).
+        CompositionLocalProvider(
+            LocalContentColor provides
+                if (isActive || isSelected == true) {
+                    NeoBrutalismPalette.Ink
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 6.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-            if (subtitle != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    subtitle()
+                if (subtitle != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        subtitle()
+                    }
                 }
             }
         }
@@ -386,7 +400,7 @@ fun ListItem(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.secondary,
+                color = if (isActive || isSelected == true) NeoBrutalismPalette.Ink else MaterialTheme.colorScheme.secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -419,7 +433,7 @@ fun ListItem(
         if (!subtitle.isNullOrEmpty()) {
             Text(
                 text = subtitle,
-                color = MaterialTheme.colorScheme.secondary,
+                color = if (isActive || isSelected == true) NeoBrutalismPalette.Ink else MaterialTheme.colorScheme.secondary,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -472,12 +486,22 @@ fun GridItem(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        title()
+        // Judul + subjudul diberi padding horizontal dan bawah sendiri.
+        // Sebelumnya teks mulai tepat di tepi kartu (x = 0): border neoCard
+        // 2dp yang digambar di atas konten menutupi huruf pertama judul
+        // ("Nadin Amizah" terbaca "adin Amizah", "Disukai" jadi "isukai",
+        // "17 lagu" jadi "7 lagu"). Thumbnail sengaja tetap tanpa padding
+        // agar gambar tetap memenuhi lebar kartu sampai ke tepi.
+        Column(
+            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+        ) {
+            title()
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            badges()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                badges()
 
-            subtitle()
+                subtitle()
+            }
         }
     }
 }
@@ -566,7 +590,7 @@ fun SongListItem(
                               makeTimeString(song.song.duration * 1000L)
                           ),
                           style = MaterialTheme.typography.bodySmall,
-                          color = MaterialTheme.colorScheme.secondary,
+                          color = if (isActive || isSelected == true) NeoBrutalismPalette.Ink else MaterialTheme.colorScheme.secondary,
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
                       )
@@ -574,7 +598,7 @@ fun SongListItem(
                      Text(
                          text = subtitleOverride,
                          style = MaterialTheme.typography.bodySmall,
-                         color = MaterialTheme.colorScheme.secondary,
+                         color = if (isActive || isSelected == true) NeoBrutalismPalette.Ink else MaterialTheme.colorScheme.secondary,
                          maxLines = 1,
                          overflow = TextOverflow.Ellipsis,
                      )
@@ -1140,7 +1164,7 @@ fun MediaMetadataListItem(
                         }
                     }
                 },
-                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.secondary),
+                style = MaterialTheme.typography.bodyMedium.copy(color = if (isActive) NeoBrutalismPalette.Ink else MaterialTheme.colorScheme.secondary),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

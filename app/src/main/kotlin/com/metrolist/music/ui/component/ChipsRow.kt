@@ -18,7 +18,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +56,7 @@ import com.metrolist.music.R
 import com.metrolist.music.ui.screens.OptionStats
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.theme.neoPanel
 
@@ -66,8 +66,16 @@ fun <E> ChipsRow(
     currentValue: E,
     onValueUpdate: (E) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel,
+    // null = ikuti tema efektif aplikasi (terang/gelap). Sebelumnya memakai
+    // isSystemInDarkTheme di sini: saat tema terang dipaksa sementara sistem
+    // gelap, chip jadi PanelDark (#242424) dengan label Ink (hitam) — teks
+    // hitam di atas chip hitam, tidak terbaca.
+    containerColor: Color? = null,
 ) {
+    // Warna default diselesaikan di badan fungsi agar memakai tema efektif
+    // aplikasi (isPagaskaDarkTheme), bukan tema sistem.
+    val resolvedContainerColor = containerColor
+        ?: if (isPagaskaDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel
     Row(
         modifier =
         modifier
@@ -92,7 +100,7 @@ fun <E> ChipsRow(
                 shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                 border = null,
                 modifier = Modifier.neoPanel(
-                    surface = if (selected) NeoBrutalismPalette.Yellow else containerColor,
+                    surface = if (selected) NeoBrutalismPalette.Yellow else resolvedContainerColor,
                     shadowOffset = if (selected) NeoBrutalismMetrics.SmallShadowOffset else 0.dp,
                 ),
             )
@@ -112,8 +120,13 @@ fun <Int> ChoiceChipsRow(
     currentValue: Int,
     onValueUpdate: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel,
+    // null = ikuti tema efektif aplikasi (lihat ChipsRow di atas).
+    containerColor: Color? = null,
 ) {
+    // Warna default diselesaikan di badan fungsi agar memakai tema efektif
+    // aplikasi (isPagaskaDarkTheme), bukan tema sistem.
+    val resolvedContainerColor = containerColor
+        ?: if (isPagaskaDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel
     var expandIconDegree by remember { mutableFloatStateOf(0f) }
     val rotationAnimation by animateFloatAsState(
         targetValue = expandIconDegree,
@@ -160,7 +173,7 @@ fun <Int> ChoiceChipsRow(
                     containerColor = Color.Transparent,
                     labelColor = MaterialTheme.colorScheme.onSurface
                 ),
-                modifier = Modifier.neoCard(surface = containerColor),
+                modifier = Modifier.neoCard(surface = resolvedContainerColor),
             )
 
             AnimatedVisibility(
@@ -219,7 +232,7 @@ fun <Int> ChoiceChipsRow(
                         shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                         border = null,
                         modifier = Modifier.neoPanel(
-                            surface = if (selected) NeoBrutalismPalette.Yellow else containerColor,
+                            surface = if (selected) NeoBrutalismPalette.Yellow else resolvedContainerColor,
                             shadowOffset = if (selected) NeoBrutalismMetrics.SmallShadowOffset else 0.dp,
                         ),
                     )

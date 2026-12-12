@@ -14,7 +14,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -151,6 +150,7 @@ import com.metrolist.music.ui.component.YouTubeGridItem
 import com.metrolist.music.ui.component.YouTubeListItem
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.theme.neoClickable
 import com.metrolist.music.ui.theme.neoPanel
@@ -221,7 +221,11 @@ fun CommunityPlaylistCard(
     val listenTogetherManager = LocalListenTogetherManager.current
     val isListenTogetherGuest = listenTogetherManager?.let { it.isInRoom && !it.isHost } ?: false
     val scope = rememberCoroutineScope()
-    val isDark = isSystemInDarkTheme()
+    // Tema efektif aplikasi, bukan tema sistem: kartu komunitas ini memakai
+    // warna permukaan yang sama dengan neoPanel; memakai isSystemInDarkTheme
+    // di sini menimbulkan bug yang sama seperti chip mood (permukaan gelap
+    // di tema terang yang dipaksa).
+    val isDark = isPagaskaDarkTheme()
 
     val containerColor =
         if (isDark) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel

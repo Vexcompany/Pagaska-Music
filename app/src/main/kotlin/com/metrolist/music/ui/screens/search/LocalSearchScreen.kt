@@ -12,6 +12,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -50,6 +51,9 @@ import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
 import com.metrolist.music.constants.CONTENT_TYPE_LIST
 import com.metrolist.music.constants.ListItemHeight
+import com.metrolist.music.constants.MiniPlayerBottomSpacing
+import com.metrolist.music.constants.MiniPlayerHeight
+import com.metrolist.music.constants.NavigationBarHeight
 import com.metrolist.music.db.entities.Album
 import com.metrolist.music.db.entities.Artist
 import com.metrolist.music.db.entities.Playlist
@@ -142,6 +146,26 @@ fun LocalSearchScreen(
                     .only(WindowInsetsSides.Bottom)
                     .asPaddingValues(),
         ) {
+            // Header mode lokal (audit §4): menegaskan bahwa hasil di bawah
+            // ini berasal dari pustaka pengguna, bukan YouTube Music — selama
+            // ini tidak ada penanda sama sekali. Hanya tampil saat ada query,
+            // supaya layar kosong (belum mengetik) tetap bersih.
+            // TIDAK DIUBAH: contentPadding di atas (region milik subagent
+            // spacer) dibiarkan sama persis dengan basis.
+            if (query.isNotEmpty()) {
+                item(key = "local_search_header") {
+                    Text(
+                        text = "Hasil dari pustaka Anda",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                    )
+                }
+            }
+
             result.map.forEach { (filter, items) ->
                 if (result.filter == LocalFilter.ALL) {
                     item(key = filter) {
@@ -296,6 +320,13 @@ fun LocalSearchScreen(
                         text = stringResource(R.string.no_results_found),
                     )
                 }
+            }
+
+            // Spacer bawah (audit §5b): konten terakhir tidak tertutup
+            // miniplayer (64dp) + jarak (8dp) + bottom nav (80dp) — sama
+            // seperti OnlineSearchResult.kt.
+            item(key = "bottom_spacer") {
+                Spacer(modifier = Modifier.height(MiniPlayerHeight + MiniPlayerBottomSpacing + NavigationBarHeight))
             }
         }
     }

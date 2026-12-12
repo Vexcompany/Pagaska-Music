@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.metrolist.music.ui.screens.Screens
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -209,7 +210,10 @@ fun AppNavigationBar(
                 colors = NavigationBarItemDefaults.colors(
                     indicatorColor = NeoBrutalismPalette.Yellow,
                     selectedIconColor = NeoBrutalismPalette.Ink,
-                    selectedTextColor = NeoBrutalismPalette.Ink,
+                    // Label item terpilih di atas indikator kuning: Ink di tema
+                    // terang, OnDark (krem) di tema gelap — Ink di atas kuning
+                    // yang gelap di dark mode hanya 1,11:1 (audit §5).
+                    selectedTextColor = if (isPagaskaDarkTheme()) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink,
                 ),
                 icon = {
                     Icon(

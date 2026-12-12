@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,6 +65,9 @@ import com.metrolist.music.LocalDatabase
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
 import com.metrolist.music.constants.AutoRadioQueueKey
+import com.metrolist.music.constants.MiniPlayerBottomSpacing
+import com.metrolist.music.constants.MiniPlayerHeight
+import com.metrolist.music.constants.NavigationBarHeight
 import com.metrolist.music.constants.SuggestionItemHeight
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.models.toMediaMetadata
@@ -396,6 +400,30 @@ fun OnlineSearchScreen(
             )
         }
 
+        // Banner kegagalan saran online (audit §3 + wiring dari
+        // search-label): kegagalan searchSuggestions tidak lagi diam —
+        // tampilkan status + tombol retry (viewModel.retrySuggestions()).
+        if (viewState.suggestionsFailed) {
+            item(key = "suggestions_error") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = "Saran online gagal dimuat",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { viewModel.retrySuggestions() }) {
+                        Text(text = stringResource(R.string.retry))
+                    }
+                }
+            }
+        }
+
         items(viewState.suggestions, key = { "suggestion_$it" }) { query ->
             SuggestionItem(
                 query = query,
@@ -636,6 +664,13 @@ fun OnlineSearchScreen(
                         ).background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface)
                         .animateItem(),
             )
+        }
+
+        // Spacer bawah (audit §5b): konten terakhir tidak tertutup
+        // miniplayer (64dp) + jarak (8dp) + bottom nav (80dp) — sama
+        // seperti OnlineSearchResult.kt.
+        item(key = "bottom_spacer") {
+            Spacer(modifier = Modifier.height(MiniPlayerHeight + MiniPlayerBottomSpacing + NavigationBarHeight))
         }
     }
 }

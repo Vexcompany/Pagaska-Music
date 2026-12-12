@@ -16,6 +16,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Handler
@@ -34,7 +35,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.compose.ui.graphics.toArgb
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.imageLoader
@@ -81,6 +84,7 @@ internal class PagaskaIslandController(
     private var bubbleView: View? = null
     private var bubbleCoverView: ImageView? = null
     private var minimizeButton: ImageButton? = null
+    private var hideButton: ImageButton? = null
     private var bubbleStartX = 0f
     private var bubbleStartY = 0f
     private var bubbleStartLeft = 0
@@ -208,6 +212,19 @@ internal class PagaskaIslandController(
             return
         }
 
+        // Tombol tutup (X): Island disembunyikan sampai lagu berikutnya.
+        // Selama kunci lagu yang disembunyikan masih cocok dengan lagu yang
+        // sedang diputar, overlay tetap dilepas; begitu lagu berganti,
+        // kuncinya dihapus dan Island tampil lagi seperti biasa. Musik
+        // tidak dijeda/dihentikan dan setting Island tidak diubah.
+        val hiddenKey = islandPrefs.getString("hidden_track_key", null)
+        if (hiddenKey != null) {
+            if (hiddenKey == trackKey(item)) {
+                removeOverlay()
+                return
+            }
+            islandPrefs.edit().remove("hidden_track_key").apply()
+        }
         val metadata = item.mediaMetadata
         minimized = islandPrefs.getBoolean("minimized", false)
         titleView?.text = metadata.title?.toString()?.takeIf(String::isNotBlank) ?: "Memutar musik"
@@ -321,11 +338,20 @@ internal class PagaskaIslandController(
             player?.let { if (it.isPlaying) it.pause() else it.play() }
             render()
         }
-        minimizeButton = islandButton(
-            android.R.drawable.arrow_down_float,
-            "Minimalkan Pagaska Island",
+        // Dulu satu tombol panah-bawah generik tanpa label terlihat; kini
+        // dua aksi eksplisit, masing-masing dengan label teks di bawah ikon:
+        // gelembung = jadi bubble (musik tetap berjalan), X = sembunyikan
+        // Island sampai lagu berikutnya (musik tetap berjalan).
+        minimizeButton = islandDrawableButton(
+            bubbleIconDrawable(),
+            "Jadi bubble — musik tetap berjalan",
             dp(28),
         ) { minimizeIsland() }
+        hideButton = islandButton(
+            android.R.drawable.ic_menu_close_clear_cancel,
+            "Sembunyikan Island sampai lagu berikutnya",
+            dp(28),
+        ) { hideIslandUntilNextTrack() }
         nextButton = islandButton(
             android.R.drawable.ic_media_next,
             "Berikutnya",
@@ -334,7 +360,8 @@ internal class PagaskaIslandController(
         topRow.addView(previousButton)
         topRow.addView(playButton)
         topRow.addView(nextButton)
-        topRow.addView(minimizeButton)
+        topRow.addView(labeledColumn(minimizeButton, "Bubble"))
+        topRow.addView(labeledColumn(hideButton, "Sembunyi"))
         card.addView(topRow)
 
         val details = LinearLayout(context).apply {
@@ -417,6 +444,32 @@ internal class PagaskaIslandController(
         showBubble()
     }
 
+    /**
+     * Opsi paling aman untuk tombol tutup (X): Island hanya disembunyikan
+     * sampai lagu berikutnya. Musik sengaja TIDAK dijeda/dihentikan dan
+     * setting Island (PagaskaIslandEnabledKey) TIDAK dimatikan — hanya
+     * overlay yang dilepas dan kunci lagu saat ini disimpan. render()
+     * menampilkan Island lagi begitu lagu berganti (kunci tidak cocok).
+     */
+    private fun hideIslandUntilNextTrack() {
+        val item = player?.currentMediaItem ?: return
+        islandPrefs.edit().putString("hidden_track_key", trackKey(item)).apply()
+        removeOverlay()
+        Toast.makeText(
+            context,
+            "Island disembunyikan sampai lagu berikutnya — musik tetap berjalan",
+            Toast.LENGTH_LONG,
+        ).show()
+    }
+
+    /** Identitas lagu untuk kunci sembunyi: mediaId, atau judul + artis bila kosong. */
+    private fun trackKey(item: MediaItem): String =
+        item.mediaId.takeIf { it.isNotBlank() }
+            ?: listOfNotNull(
+                item.mediaMetadata.title?.toString(),
+                item.mediaMetadata.artist?.toString(),
+            ).joinToString(" — ").takeIf { it.isNotBlank() } ?: "unknown"
+
     private fun restoreIsland() {
         minimized = false
         islandPrefs.edit().putBoolean("minimized", false).apply()
@@ -453,10 +506,14 @@ internal class PagaskaIslandController(
                 val savedX = islandPrefs.getInt("bubble_x", -1)
                 val savedY = islandPrefs.getInt("bubble_y", -1)
                 val area = PagaskaIslandGeometry.read(context, windowManager, root)
+                // Batas atas bubble = batas atas kartu: di bawah status bar /
+                // cutout + dp(12). Dulu dp(24) tetap, jadi di HP bercutout
+                // bubble bisa naik menimpa status bar.
+                val topOffset = area.topClearancePx(dp(12))
                 window.x = (if (savedX >= 0) savedX else (area.widthPx - dp(70)).coerceAtLeast(0))
                     .coerceIn(0, (area.widthPx - dp(56)).coerceAtLeast(0))
                 window.y = (if (savedY >= 0) savedY else dp(140))
-                    .coerceIn(dp(24), (area.heightPx - dp(56)).coerceAtLeast(dp(24)))
+                    .coerceIn(topOffset, (area.heightPx - dp(56)).coerceAtLeast(topOffset))
             }
             shell.post { params?.let { runCatching { windowManager.updateViewLayout(shell, it) } } }
             return
@@ -486,10 +543,12 @@ internal class PagaskaIslandController(
         params?.let { window ->
             window.gravity = Gravity.TOP or Gravity.START
             val area = PagaskaIslandGeometry.read(context, windowManager, root)
+            // Batas atas bubble = batas atas kartu (lihat atas).
+            val topOffset = area.topClearancePx(dp(12))
             window.x = (if (savedX >= 0) savedX else (area.widthPx - dp(70)).coerceAtLeast(0))
                 .coerceIn(0, (area.widthPx - dp(56)).coerceAtLeast(0))
             window.y = (if (savedY >= 0) savedY else dp(140))
-                .coerceIn(dp(24), (area.heightPx - dp(56)).coerceAtLeast(dp(24)))
+                .coerceIn(topOffset, (area.heightPx - dp(56)).coerceAtLeast(topOffset))
         }
         bubble.translationX = 0f
         bubble.translationY = 0f
@@ -514,8 +573,9 @@ internal class PagaskaIslandController(
                 if (bubbleDragging) {
                     val window = params ?: return true
                     val area = PagaskaIslandGeometry.read(context, windowManager, root)
+                    val topOffset = area.topClearancePx(dp(12))
                     window.x = (bubbleStartLeft + dx).coerceIn(0, (area.widthPx - dp(56)).coerceAtLeast(0))
-                    window.y = (bubbleStartTop + dy).coerceIn(dp(24), (area.heightPx - dp(100)).coerceAtLeast(dp(24)))
+                    window.y = (bubbleStartTop + dy).coerceIn(topOffset, (area.heightPx - dp(100)).coerceAtLeast(topOffset))
                     root?.let { shell -> runCatching { windowManager.updateViewLayout(shell, window) } }
                 }
                 return true
@@ -525,11 +585,15 @@ internal class PagaskaIslandController(
                     val window = params
                     if (window != null) {
                         val area = PagaskaIslandGeometry.read(context, windowManager, root)
+                        val topOffset = area.topClearancePx(dp(12))
                         val maxX = (area.widthPx - dp(56)).coerceAtLeast(0)
-                        val maxY = (area.heightPx - dp(56)).coerceAtLeast(0)
+                        val maxY = (area.heightPx - dp(56)).coerceAtLeast(topOffset)
                         val targetX = if (window.x + dp(28) < area.widthPx / 2) dp(6) else maxX - dp(6)
                         window.x = targetX.coerceIn(0, maxX)
-                        window.y = window.y.coerceIn(0, maxY)
+                        // Snap akhir drag dulu memakai batas bawah 0, jadi
+                        // bubble bisa berakhir menempel status bar; samakan
+                        // dengan batas atas kartu/bubble di atas.
+                        window.y = window.y.coerceIn(topOffset, maxY)
                         root?.let { shell -> runCatching { windowManager.updateViewLayout(shell, window) } }
                         islandPrefs.edit()
                             .putInt("bubble_x", window.x)
@@ -625,9 +689,25 @@ internal class PagaskaIslandController(
         description: String,
         size: Int,
         action: () -> Unit,
-    ): ImageButton = ImageButton(context).apply {
+    ): ImageButton = newIslandButton(size, action).apply {
         contentDescription = description
         setImageResource(icon)
+    }
+
+    private fun islandDrawableButton(
+        icon: Drawable,
+        description: String,
+        size: Int,
+        action: () -> Unit,
+    ): ImageButton = newIslandButton(size, action).apply {
+        contentDescription = description
+        setImageDrawable(icon)
+    }
+
+    private fun newIslandButton(
+        size: Int,
+        action: () -> Unit,
+    ): ImageButton = ImageButton(context).apply {
         setColorFilter(islandInk)
         background = neoButtonDrawable()
         setPadding(dp(5), dp(5), dp(5), dp(5))
@@ -643,6 +723,55 @@ internal class PagaskaIslandController(
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(size, size).apply {
             marginStart = dp(3)
+        }
+    }
+
+    /**
+     * Ikon "jadi bubble": cincin (gelembung) dengan satu titik di dalam
+     * kanan-bawah. Dibangun dari drawable supaya bentuknya menyerupai
+     * bubble, bukan panah generik seperti sebelumnya.
+     */
+    private fun bubbleIconDrawable(): Drawable {
+        val ring = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setStroke(dp(2), islandInk)
+            setColor(Color.TRANSPARENT)
+        }
+        val dot = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(islandInk)
+        }
+        return LayerDrawable(arrayOf(ring, dot)).apply {
+            setLayerInset(1, dp(10), dp(10), dp(3), dp(3))
+        }
+    }
+
+    /**
+     * Membungkus tombol Island dengan label teks kecil yang TERLIHAT di
+     * bawah ikon (contentDescription saja tidak tampil di layar — itulah
+     * akar ambiguitas menurut audit). MarginStart tombol dipindah ke kolom
+     * supaya kolom sejajar dengan tombol lain di baris atas.
+     */
+    private fun labeledColumn(button: ImageButton?, label: String): LinearLayout {
+        val target = button ?: ImageButton(context)
+        target.layoutParams = LinearLayout.LayoutParams(
+            target.layoutParams?.width ?: dp(28),
+            target.layoutParams?.height ?: dp(28),
+        )
+        val caption = TextView(context).apply {
+            text = label
+            textSize = 8f
+            maxLines = 1
+            gravity = Gravity.CENTER
+            setTextColor(islandInk)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(target)
+            addView(caption, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(1) })
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(3) }
         }
     }
 
@@ -686,11 +815,15 @@ internal class PagaskaIslandController(
             val area = PagaskaIslandGeometry.read(context, windowManager, view)
             val viewWidth = view.width.takeIf { it > 0 } ?: dp(220)
             val viewHeight = view.height.takeIf { it > 0 } ?: dp(72)
+            // Cabang ini tidak pernah terisi (tidak ada penulis island_x /
+            // island_y di repo), tapi bila suatu saat terisi, posisi Y
+            // tersimpan pun tidak boleh naik melewati batas atas yang sama.
+            val topOffset = area.topClearancePx(dp(12))
             window.gravity = Gravity.TOP or Gravity.START
             window.x = islandPrefs.getInt("island_x", 0)
                 .coerceIn(0, (area.widthPx - viewWidth).coerceAtLeast(0))
-            window.y = islandPrefs.getInt("island_y", dp(6))
-                .coerceIn(0, (area.heightPx - viewHeight).coerceAtLeast(0))
+            window.y = islandPrefs.getInt("island_y", topOffset)
+                .coerceIn(topOffset, (area.heightPx - viewHeight).coerceAtLeast(topOffset))
             runCatching { windowManager.updateViewLayout(view, window) }
             return
         }
@@ -703,7 +836,11 @@ internal class PagaskaIslandController(
             else -> ((area.topCutout?.centerX() ?: (area.widthPx / 2)) - viewWidth / 2)
                 .coerceIn(0, (area.widthPx - viewWidth).coerceAtLeast(0))
         }
-        window.y = area.topCutout?.top?.coerceAtLeast(0) ?: dp(6)
+        // Akar bug: topCutout.top selalu 0 (rect punch-hole mulai dari tepi
+        // atas layar), jadi kartu menempel tepi atas dan menimpa status bar.
+        // Turunkan kartu sampai di bawah status bar DAN di bawah cutout,
+        // ditambah margin dp(12) agar konsisten dengan margin X di atas.
+        window.y = area.topClearancePx(dp(12))
         runCatching { windowManager.updateViewLayout(view, window) }
     }
 
@@ -718,6 +855,7 @@ internal class PagaskaIslandController(
         bubbleView = null
         bubbleCoverView = null
         minimizeButton = null
+        hideButton = null
         coverUrl = null
         titleView = null
         artistView = null

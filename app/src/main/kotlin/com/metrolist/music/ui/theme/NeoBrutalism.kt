@@ -33,6 +33,16 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/**
+ * Tema gelap/terang efektif aplikasi: nilai yang disediakan MetrolistTheme
+ * (mengikuti pengaturan DarkMode pengguna), bukan tema sistem HP.
+ * Di luar MetrolistTheme (mis. overlay), fallback ke tema sistem seperti
+ * perilaku sebelumnya. Lihat LocalPagaskaDarkTheme di Theme.kt.
+ */
+@Composable
+fun isPagaskaDarkTheme(): Boolean =
+    LocalPagaskaDarkTheme.current ?: isSystemInDarkTheme()
+
 object NeoBrutalismPalette {
     /** Canonical ink. Use this everywhere instead of hardcoding #111111, #171717 or Color.Black. */
     val Ink = Color(0xFF111111)
@@ -95,7 +105,7 @@ fun Modifier.neoPanel(
     borderWidth: Dp = NeoBrutalismMetrics.Border,
     cornerRadius: Dp = NeoBrutalismMetrics.Corner,
 ): Modifier {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = isPagaskaDarkTheme()
     val resolvedSurface = surface ?: if (darkTheme) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel
     val resolvedOutline = outline ?: if (darkTheme) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink
     val resolvedShadow = shadow ?: NeoBrutalismPalette.Ink
@@ -178,7 +188,7 @@ fun Modifier.neoChip(
     borderWidth: Dp = NeoBrutalismMetrics.Border,
     cornerRadius: Dp = NeoBrutalismMetrics.Corner,
 ): Modifier {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = isPagaskaDarkTheme()
     val surface = if (selected) {
         NeoBrutalismPalette.Yellow
     } else if (darkTheme) {
@@ -255,7 +265,7 @@ fun Modifier.neoClickable(
 /** Switch colors matching the Neo Brutalism palette: yellow track, ink thumb. */
 @Composable
 fun neoSwitchColors(): SwitchColors {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = isPagaskaDarkTheme()
     return SwitchDefaults.colors(
         checkedThumbColor = NeoBrutalismPalette.Ink,
         checkedTrackColor = NeoBrutalismPalette.Yellow,
@@ -271,7 +281,7 @@ fun neoSwitchColors(): SwitchColors {
 /** Slider colors matching the Neo Brutalism palette. */
 @Composable
 fun neoSliderColors(): SliderColors {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = isPagaskaDarkTheme()
     return SliderDefaults.colors(
         thumbColor = NeoBrutalismPalette.Yellow,
         activeTrackColor = if (darkTheme) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink,
