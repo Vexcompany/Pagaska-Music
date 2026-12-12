@@ -607,7 +607,7 @@ object YTPlayerUtils {
         val expectedDurationMs = if (isLiveContent) {
             null
         } else {
-            playerResponse.videoDetails?.lengthSeconds.toLongOrNull()
+            playerResponse.videoDetails?.lengthSeconds?.toLongOrNull()
                 ?.takeIf { it > 0 }?.times(1000)
         }
 
