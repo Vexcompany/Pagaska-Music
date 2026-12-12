@@ -213,6 +213,7 @@ import com.metrolist.music.playback.queues.filterVideoSongs
 import com.metrolist.music.constants.LoudnessLevel
 import com.metrolist.music.constants.LoudnessLevelKey
 import com.metrolist.music.constants.LyricsLockScreenKey
+import com.metrolist.music.constants.VisitorDataKey
 import com.metrolist.music.utils.CoilBitmapLoader
 import com.metrolist.music.utils.NetworkConnectivityObserver
 import com.metrolist.music.utils.ScrobbleManager
@@ -568,6 +569,11 @@ class MusicService :
     private var currentMediaIdRetryCount = mutableMapOf<String, Int>()
     private val MAX_RETRY_PER_SONG = 3
     private val RETRY_DELAY_MS = 1000L
+
+    // Lagu yang visitorData-nya sudah di-refresh paksa pada episode error ini
+    // (lihat refreshVisitorDataOnce). Mencegah fetch visitorData berulang tanpa
+    // batas bila lagu yang sama gagal berkali-kali sebelum mencapai STATE_READY.
+    private val visitorDataRefreshedSongs = Collections.synchronizedSet(mutableSetOf<String>())
 
     // Track failed songs to prevent infinite retry loops
     private val recentlyFailedSongs = mutableSetOf<String>()
@@ -3181,6 +3187,51 @@ class MusicService :
     }
 
     /**
+     * Refresh paksa visitorData (H5 laporan investigasi playback 30 detik).
+     *
+     * visitorData normalnya hanya diambil sekali saat aplikasi pertama kali jalan
+     * (App.observeSettingsChanges, bila VisitorDataKey kosong) dan tidak pernah
+     * di-refresh lagi; retry biasa hanya me-resolve ulang URL dari sesi yang sama,
+     * sehingga bila sesi itu basi, retry mengulang kegagalan yang sama. Refresh ini
+     * mengambil visitorData baru dari YouTube (YouTube.visitorData(), via
+     * innerTube.getSwJsData), memakainya untuk resolve berikutnya, dan
+     * menyimpannya ke DataStore agar sesi baru bertahan sampai restart aplikasi.
+     *
+     * Efek samping yang disengaja: PoToken ikut segar — PoTokenGenerator membuat
+     * ulang generator WebView-nya setiap kali sessionId berubah
+     * (webPoTokenSessionId != sessionId), jadi resolve berikutnya juga memakai
+     * PoToken dari sesi baru tanpa perubahan kode PoToken.
+     *
+     * Anti-loop: maksimal SATU refresh per lagu per episode error. Penanda
+     * dihapus di resetRetryCount (saat lagu mencapai STATE_READY, episode baru)
+     * dan di markSongAsFailed (saat batas retry tercapai). Gagal fetch bersifat
+     * fail-open: sesi lama dipertahankan dan retry berjalan seperti biasa.
+     */
+    private suspend fun refreshVisitorDataOnce(mediaId: String): Boolean {
+        if (!visitorDataRefreshedSongs.add(mediaId)) {
+            Timber.tag(TAG).d("visitorData already refreshed for $mediaId in this error episode, skipping")
+            return false
+        }
+        val freshVisitorData =
+            withContext(Dispatchers.IO) {
+                YouTube.visitorData().getOrNull()
+            } ?: run {
+                Timber.tag(TAG).w("visitorData refresh failed for $mediaId, keeping previous session")
+                return false
+            }
+        YouTube.visitorData = freshVisitorData
+        // Simpan agar sesi baru bertahan sampai restart. Kolektor App.kt yang
+        // mengamati kunci yang sama hanya akan mengadopsi nilai ini (tidak ada
+        // loop: nilai yang ditulis sama dengan nilai in-memory, dan
+        // distinctUntilChanged membuang emisi duplikat).
+        safeDataStoreEdit { settings ->
+            settings[VisitorDataKey] = freshVisitorData
+        }
+        Timber.tag(TAG).d("visitorData refreshed for $mediaId")
+        return true
+    }
+
+    /**
      * Checks if a song has exceeded the retry limit.
      */
     private fun hasExceededRetryLimit(mediaId: String): Boolean {
@@ -3202,6 +3253,7 @@ class MusicService :
      */
     private fun resetRetryCount(mediaId: String) {
         currentMediaIdRetryCount.remove(mediaId)
+        visitorDataRefreshedSongs.remove(mediaId)
         recentlyFailedSongs.remove(mediaId)
     }
 
@@ -3211,6 +3263,7 @@ class MusicService :
     private fun markSongAsFailed(mediaId: String) {
         recentlyFailedSongs.add(mediaId)
         currentMediaIdRetryCount.remove(mediaId)
+        visitorDataRefreshedSongs.remove(mediaId)
 
         failedSongsClearJob?.cancel()
         failedSongsClearJob =
@@ -3376,6 +3429,11 @@ class MusicService :
             scope.launch {
                 delay(RETRY_DELAY_MS)
 
+                // 403 juga bisa berarti sesi (visitorData) sudah basi: resolve ulang
+                // dari sesi yang sama hanya mengulang 403. Refresh sekali per episode
+                // error agar resolve berikutnya memakai sesi + PoToken baru.
+                refreshVisitorDataOnce(mediaId)
+
                 val currentPosition = player.currentPosition
                 val currentIndex = player.currentMediaItemIndex
                 if (currentIndex != C.INDEX_UNSET) {
@@ -3455,6 +3513,12 @@ class MusicService :
             scope.launch {
                 performAggressiveCacheClear(mediaId)
                 delay(RETRY_DELAY_MS)
+
+                // Error IO tengah-lagu (mis. stall di 0:29, ERROR_CODE_IO_UNSPECIFIED)
+                // bisa berarti sesi (visitorData) sudah basi: open ulang dari sesi yang
+                // sama hanya mengulang kegagalan. Refresh sekali per episode error agar
+                // resolve berikutnya memakai sesi + PoToken baru.
+                refreshVisitorDataOnce(mediaId)
 
                 val currentPosition = player.currentPosition
                 val currentIndex = player.currentMediaItemIndex
@@ -4045,7 +4109,14 @@ class MusicService :
                     playbackUrlCache[cacheKey(mediaId)] = it
                 }
 
-                return@Factory dataSpec.withUri(streamUrl.toUri()).subrange(dataSpec.uriPositionOffset, CHUNK_LENGTH)
+                // Do not truncate the first open to CHUNK_LENGTH: a bounded
+                // DataSpec makes CacheDataSource report a fake total length
+                // (512 KiB) to the extractor, so streaming stops with a source
+                // error after ~30 s of audio once the first chunk is consumed.
+                // Return the full stream instead, like the songUrlCache hit
+                // above; upstream removed the subrange the same way in
+                // Metrolist v13.7.0.
+                return@Factory dataSpec.withUri(streamUrl.toUri())
             }
         }
     }

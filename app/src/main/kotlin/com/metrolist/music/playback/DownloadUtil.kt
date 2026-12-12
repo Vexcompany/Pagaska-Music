@@ -103,7 +103,10 @@ constructor(
                 return@Factory dataSpec
             }
 
-            songUrlCache[mediaId]?.takeIf { it.second < System.currentTimeMillis() }?.let {
+            // Nilai kedua adalah WAKTU KEDALUWARSA ABSOLUT (epoch millis), bukan durasi:
+            // ditulis sebagai System.currentTimeMillis() + streamExpiresInSeconds * 1000
+            // di bawah. Entri hanya dipakai ulang selama belum kedaluwarsa.
+            songUrlCache[mediaId]?.takeIf { it.second > System.currentTimeMillis() }?.let {
                 return@Factory dataSpec.withUri(it.first.toUri())
             }
 
@@ -186,7 +189,13 @@ constructor(
                 }
             }
 
-            songUrlCache[mediaId] = streamUrl to playbackData.streamExpiresInSeconds * 1000L
+            // Simpan waktu kedaluwarsa ABSOLUT (epoch millis). Sebelumnya yang disimpan
+            // hanya durasi mentah (streamExpiresInSeconds * 1000, ~21,6 juta ms), yang
+            // selalu < System.currentTimeMillis() (~1,7 triliun ms) — digabung dengan
+            // cek arah yang terbalik di atas, URL pertama dipakai ulang selamanya
+            // dalam satu proses meski sudah kedaluwarsa. Pola ini sama dengan
+            // MusicService (songUrlCache, baris ~4041): now + expiresInSeconds * 1000.
+            songUrlCache[mediaId] = streamUrl to System.currentTimeMillis() + playbackData.streamExpiresInSeconds * 1000L
             dataSpec.withUri(streamUrl.toUri())
         }
 

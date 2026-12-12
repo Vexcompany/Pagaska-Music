@@ -595,7 +595,43 @@ object YTPlayerUtils {
         val audioCapableFormats = adaptiveFormats.filter { it.isAudio }
         if (audioCapableFormats.isEmpty()) return null
 
-        val maxBitrate = audioCapableFormats.maxOfOrNull { it.bitrate } ?: return null
+        // Tolak format yang durasinya jauh lebih pendek dari durasi lagu yang diminta
+        // (preview ~30 detik). Fail-open: bila data durasi tidak lengkap/tidak bisa
+        // diparse, format TIDAK ditolak — guard ini tidak boleh membuat lagu yang
+        // tadinya bisa diputar menjadi gagal total.
+        // Konten live dilewati: durasi live tidak bermakna. VideoDetails tidak punya
+        // penanda isLiveContent; pakai musicVideoType yang berisi "LIVE" (heuristik
+        // yang sama dipakai pemanggil di atas untuk ContentHints.isLive).
+        val isLiveContent = playerResponse.videoDetails?.musicVideoType
+            ?.contains("LIVE", ignoreCase = true) == true
+        val expectedDurationMs = if (isLiveContent) {
+            null
+        } else {
+            playerResponse.videoDetails?.lengthSeconds.toLongOrNull()
+                ?.takeIf { it > 0 }?.times(1000)
+        }
+
+        val fullFormats = audioCapableFormats.filter { format ->
+            val approxMs = format.approxDurationMs?.toLongOrNull()
+            // Tolak hanya bila KEDUA durasi diketahui dan format < 50% durasi lagu.
+            // Bila approxDurationMs null/tidak valid, atau durasi lagu tidak diketahui,
+            // format lolos (fail-open).
+            if (approxMs == null || expectedDurationMs == null) true
+            else approxMs * 2 >= expectedDurationMs
+        }
+
+        val candidates = fullFormats.ifEmpty {
+            // Semua format audio ternyata "preview": jangan kembalikan null (lagu
+            // akan gagal total). Pakai format terbaik yang ada, tapi log keras supaya
+            // terlihat di logcat.
+            Timber.tag(logTag).w(
+                "Semua format audio tampak preview untuk videoId=${playerResponse.videoDetails?.videoId} " +
+                    "(durasi lagu ${expectedDurationMs}ms); memakai format terbaik yang tersedia"
+            )
+            audioCapableFormats
+        }
+
+        val maxBitrate = candidates.maxOfOrNull { it.bitrate } ?: return null
 
         fun scoreCodec(mimeType: String): Int = when {
             mimeType.contains("opus", ignoreCase = true) -> 2
@@ -605,7 +641,7 @@ object YTPlayerUtils {
 
         val format = when (audioQuality) {
             AudioQuality.HIGH -> {
-                audioCapableFormats.maxWithOrNull(
+                candidates.maxWithOrNull(
                     compareBy<PlayerResponse.StreamingData.Format> { format ->
                         when (format.audioQuality) {
                             "AUDIO_QUALITY_HIGH" -> 3
@@ -620,15 +656,15 @@ object YTPlayerUtils {
             }
 
             AudioQuality.LOW -> {
-                val cappedFormats = audioCapableFormats.filter { it.bitrate <= 128000 }
+                val cappedFormats = candidates.filter { it.bitrate <= 128000 }
                 val lowFormat = cappedFormats
                     .filter { it.isOriginal }
                     .maxByOrNull { it.bitrate }
                     ?: cappedFormats.maxByOrNull { it.bitrate }
-                    ?: audioCapableFormats
+                    ?: candidates
                         .filter { it.isOriginal }
                         .minByOrNull { kotlin.math.abs(it.bitrate.toDouble() - 128000.0) }
-                    ?: audioCapableFormats.maxByOrNull { it.bitrate }
+                    ?: candidates.maxByOrNull { it.bitrate }
 
                 if (lowFormat != null) {
                     Timber.tag(logTag).d("Selected LOW format: itag=${lowFormat.itag}, bitrate: ${lowFormat.bitrate}")
@@ -639,15 +675,15 @@ object YTPlayerUtils {
 
             AudioQuality.AUTO -> {
                 val targetBitrate = if (connectivityManager.isActiveNetworkMetered) 128000.0 else maxBitrate.toDouble()
-                val cappedFormats = audioCapableFormats.filter { it.bitrate <= targetBitrate }
+                val cappedFormats = candidates.filter { it.bitrate <= targetBitrate }
                 val autoFormat = cappedFormats
                     .filter { it.isOriginal }
                     .maxByOrNull { it.bitrate }
                     ?: cappedFormats.maxByOrNull { it.bitrate }
-                    ?: audioCapableFormats
+                    ?: candidates
                         .filter { it.isOriginal }
                         .minByOrNull { kotlin.math.abs(it.bitrate - targetBitrate) }
-                    ?: audioCapableFormats.maxByOrNull { it.bitrate }
+                    ?: candidates.maxByOrNull { it.bitrate }
 
                 if (autoFormat != null) {
                     Timber.tag(logTag).d("Selected AUTO format: itag=${autoFormat.itag}, bitrate: ${autoFormat.bitrate}")
@@ -658,7 +694,7 @@ object YTPlayerUtils {
         }
 
         if (format != null) {
-            Timber.tag(logTag).d("Selected format: itag=${format.itag}, mimeType=${format.mimeType}, bitrate=${format.bitrate}, audioQuality label: ${format.audioQuality}")
+            Timber.tag(logTag).d("Selected format: itag=${format.itag}, mimeType=${format.mimeType}, bitrate=${format.bitrate}, audioQuality label: ${format.audioQuality}, approxDurationMs=${format.approxDurationMs}, contentLength=${format.contentLength}")
         } else {
             Timber.tag(logTag).d("No suitable audio format found")
         }
