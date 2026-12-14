@@ -103,6 +103,7 @@ import com.metrolist.music.ui.menu.AlbumMenu
 import com.metrolist.music.ui.menu.ArtistMenu
 import com.metrolist.music.ui.menu.PlaylistMenu
 import com.metrolist.music.ui.menu.SongMenu
+import com.metrolist.music.ui.theme.NeoGridPattern
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.LibraryMixViewModel
@@ -378,8 +379,16 @@ fun LibraryMixScreen(
         }
     }
 
+    // Thin Neo Brutalism grid behind the library header (search + sort row).
+    // The pattern is drawn first inside this shared headerContent, so it
+    // stays behind the controls in both the list and grid branches and never
+    // covers text or buttons.
     val headerContent = @Composable {
-        LibrarySearchHeader(
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            NeoGridPattern(modifier = Modifier.matchParentSize())
+            LibrarySearchHeader(
             isSearchActive = isSearchActive,
             searchQuery = searchQuery,
             onSearchQueryChange = viewModel::updateSearchQuery,
@@ -438,6 +447,7 @@ fun LibraryMixScreen(
                     ),
                 )
             }
+        }
         }
     }
 

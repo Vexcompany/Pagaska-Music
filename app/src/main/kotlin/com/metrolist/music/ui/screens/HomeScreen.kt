@@ -150,6 +150,8 @@ import com.metrolist.music.ui.component.YouTubeGridItem
 import com.metrolist.music.ui.component.YouTubeListItem
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoCornerAccent
+import com.metrolist.music.ui.theme.NeoGridPattern
 import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.theme.neoClickable
@@ -583,6 +585,17 @@ fun DailyDiscoverCard(
                             ),
                 )
 
+                // Pink sparkle in the empty top-end corner of the card: the
+                // title column below reserves 40.dp at its end, so the accent
+                // can never cover the title or artist text.
+                NeoCornerAccent(
+                    color = NeoBrutalismPalette.Pink,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(14.dp)
+                        .size(30.dp),
+                )
+
                 Column(
                     modifier =
                         Modifier
@@ -590,7 +603,9 @@ fun DailyDiscoverCard(
                             .padding(24.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier.padding(end = 40.dp),
+                    ) {
                         Text(
                             text = dailyDiscover.recommendation.title,
                             style = MaterialTheme.typography.titleMedium,
@@ -1180,6 +1195,11 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .height(176.dp),
             ) {
+                // Thin Neo Brutalism grid behind the header shapes. This Box
+                // sits outside the LazyColumn, so the pattern is static while
+                // the feed scrolls; it is drawn first so it stays behind the
+                // shapes and never covers anything.
+                NeoGridPattern(modifier = Modifier.fillMaxSize())
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)

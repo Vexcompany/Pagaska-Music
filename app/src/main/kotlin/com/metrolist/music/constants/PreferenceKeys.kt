@@ -94,6 +94,10 @@ val EnableBetterLyricsKey = booleanPreferencesKey("enableBetterLyrics")
 val EnablePaxsenixKey = booleanPreferencesKey("enablePaxsenix")
 val EnableLyricsPlus = booleanPreferencesKey("enableLyricsPlus")
 val LyricsLockScreenKey = booleanPreferencesKey("lyricsLockScreen")
+
+/** One-time flag: stale pre-PR #27 Kugou lyrics rows have been invalidated once. Versioned (V1) so a future invalidation round can add a V2 key. */
+val LyricsCacheInvalidationV1Key = booleanPreferencesKey("lyricsCacheInvalidationV1Done")
+
 val HideExplicitKey = booleanPreferencesKey("hideExplicit")
 val HideVideoSongsKey = booleanPreferencesKey("hideVideoSongs")
 val HideYoutubeShortsKey = booleanPreferencesKey("hideYoutubeShorts")

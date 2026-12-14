@@ -132,6 +132,19 @@ fun SearchScreen(
     }
 
     var searchSource by rememberEnumPreference(SearchSourceKey, SearchSource.ONLINE)
+    // Pencarian selalu mulai online (batch UI item 5): default di atas sudah
+    // ONLINE, tapi tiap toggle menulis ke DataStore ("searchSource") sehingga
+    // mode Pustaka menempel ke kunjungan berikutnya. Setiap kali layar ini
+    // dibuka, paksa kembali ke ONLINE — toggle ke Pustaka tetap bisa dipakai
+    // manual dalam satu kunjungan, tapi tidak lagi menempel ke kunjungan
+    // berikutnya. LaunchedEffect(Unit) hanya jalan sekali per komposisi, jadi
+    // tidak mengganggu toggle selama layar ini tampil. Catatan: tulis ini
+    // tidak dijaga (guard) karena nilai awal state adalah default ONLINE
+    // sampai aliran DataStore memancarkan nilai tersimpan — guard akan salah
+    // membaca ONLINE lalu melewatkan reset saat tersimpan adalah LOCAL.
+    LaunchedEffect(Unit) {
+        searchSource = SearchSource.ONLINE
+    }
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue())
     }

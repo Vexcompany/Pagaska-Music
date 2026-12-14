@@ -7,6 +7,7 @@ package com.metrolist.music.ui.player
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +37,7 @@ import androidx.media3.common.PlaybackException
 import com.metrolist.music.R
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.NeoZigzagAccent
 import com.metrolist.music.ui.theme.neoButton
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -156,6 +158,17 @@ fun PlaybackError(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+
+        // Zigzag scribble: abstract Neo Brutalism accent for the error state.
+        // It sits in the free space above the retry button and never covers
+        // the error text or the button.
+        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            NeoZigzagAccent(modifier = Modifier.size(120.dp, 24.dp))
         }
 
         Spacer(modifier = Modifier.height(16.dp))

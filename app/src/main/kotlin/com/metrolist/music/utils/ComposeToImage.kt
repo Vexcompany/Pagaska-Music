@@ -629,4 +629,30 @@ object ComposeToImage {
                 imageFile,
             )
         }
+
+    /**
+     * Writes a bitmap PNG to the app cache for sharing only — never to the gallery.
+     *
+     * Sharing must not silently write to the user's photos, so the share flow uses this
+     * instead of [saveBitmapAsFile]: the file lives under `cacheDir/shared_images/` and is
+     * exposed through the FileProvider already registered in AndroidManifest.xml
+     * (provider_paths.xml exposes the whole cache dir). The system may clear it.
+     */
+    fun saveBitmapToCacheForShare(
+        context: Context,
+        bitmap: Bitmap,
+        fileName: String,
+    ): Uri {
+        val cachePath = File(context.cacheDir, "shared_images")
+        cachePath.mkdirs()
+        val imageFile = File(cachePath, "$fileName.png")
+        FileOutputStream(imageFile).use { outputStream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+        }
+        return FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.FileProvider",
+            imageFile,
+        )
+    }
 }

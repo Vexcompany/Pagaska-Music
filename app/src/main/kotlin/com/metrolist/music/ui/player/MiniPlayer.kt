@@ -102,7 +102,10 @@ import com.metrolist.music.playback.PlayerConnection
 import com.metrolist.music.ui.screens.settings.DarkMode
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.NeoDiagonalStrip
 import com.metrolist.music.ui.theme.neoCard
+import com.metrolist.music.ui.theme.neoClickable
+import com.metrolist.music.ui.theme.neoPanel
 import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.joinToArtistString
 import com.metrolist.music.utils.rememberEnumPreference
@@ -437,6 +440,15 @@ private fun NewMiniPlayer(
                 }
                 else -> {}
             }
+            // Strip diagonal dekoratif di tepi atas kartu — duduk di celah
+            // padding vertikal Row (8dp) sehingga tidak menutupi konten, dan
+            // di atas latar BLUR/GRADIENT supaya tetap terlihat di semua varian.
+            // NeoDiagonalStrip menggambar sendiri dan nonaktif di pure-black.
+            NeoDiagonalStrip(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp),
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
@@ -1073,39 +1085,43 @@ private fun SubscribeButton(
     val libraryArtist by database.artist(artistId).collectAsStateWithLifecycle(initialValue = null)
     val isSubscribed = libraryArtist?.artist?.bookmarkedAt != null
 
+    // Satu interactionSource dipakai bersama neoPanel dan neoClickable
+    // supaya pressed state (shadow 4dp -> 1dp) sinkron dengan jari
+    // (pola PlaybackError.kt).
+    val interactionSource = remember { MutableInteractionSource() }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier =
             Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                .border(
-                    width = NeoBrutalismMetrics.Border,
-                    color = if (isSubscribed) primaryColor else outlineColor,
-                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
-                ).background(
-                    color = if (isSubscribed) primaryColor.copy(alpha = 0.1f) else Color.Transparent,
-                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
-                ).clickable {
-                    database.transaction {
-                        val artist = libraryArtist?.artist
-                        if (artist != null) {
-                            update(artist.toggleLike())
-                        } else {
-                            metadata.artists.firstOrNull()?.let { artistInfo ->
-                                insert(
-                                    ArtistEntity(
-                                        id = artistInfo.id ?: "",
-                                        name = artistInfo.name,
-                                        channelId = null,
-                                        thumbnailUrl = null,
-                                    ).toggleLike(),
-                                )
+                .neoPanel(
+                    surface = if (isSubscribed) primaryColor.copy(alpha = 0.1f) else Color.Transparent,
+                    outline = if (isSubscribed) primaryColor else outlineColor,
+                    interactionSource = interactionSource,
+                )
+                .neoClickable(
+                    interactionSource = interactionSource,
+                    onClick = {
+                        database.transaction {
+                            val artist = libraryArtist?.artist
+                            if (artist != null) {
+                                update(artist.toggleLike())
+                            } else {
+                                metadata.artists.firstOrNull()?.let { artistInfo ->
+                                    insert(
+                                        ArtistEntity(
+                                            id = artistInfo.id ?: "",
+                                            name = artistInfo.name,
+                                            channelId = null,
+                                            thumbnailUrl = null,
+                                        ).toggleLike(),
+                                    )
+                                }
                             }
                         }
-                    }
-                },
+                    },
+                ),
     ) {
         Icon(
             painter = painterResource(if (isSubscribed) R.drawable.subscribed else R.drawable.subscribe),
@@ -1126,21 +1142,24 @@ private fun AddToPlaylistButton(
 {
     val contentDescription = stringResource(R.string.add_to_playlist_desc)
 
+    // Satu interactionSource dipakai bersama neoPanel dan neoClickable
+    // supaya pressed state (shadow 4dp -> 1dp) sinkron dengan jari
+    // (pola PlaybackError.kt).
+    val interactionSource = remember { MutableInteractionSource() }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(40.dp)
-            .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-            .border(
-                width = NeoBrutalismMetrics.Border,
-                color = outlineColor,
-                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+            .neoPanel(
+                surface = Color.Transparent,
+                outline = outlineColor,
+                interactionSource = interactionSource,
             )
-            .background(
-                color = Color.Transparent,
-                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
-            )
-            .clickable { onClick() },
+            .neoClickable(
+                interactionSource = interactionSource,
+                onClick = onClick,
+            ),
     ) {
         Icon(
             painter = painterResource(R.drawable.add),
@@ -1165,20 +1184,25 @@ private fun FavoriteButton(
     val isEpisode = librarySong?.song?.isEpisode == true
     val isLiked = if (isEpisode) librarySong?.song?.inLibrary != null else librarySong?.song?.liked == true
 
+    // Satu interactionSource dipakai bersama neoPanel dan neoClickable
+    // supaya pressed state (shadow 4dp -> 1dp) sinkron dengan jari
+    // (pola PlaybackError.kt).
+    val interactionSource = remember { MutableInteractionSource() }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier =
             Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                .border(
-                    width = NeoBrutalismMetrics.Border,
-                    color = if (isLiked) errorColor else outlineColor,
-                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
-                ).background(
-                    color = if (isLiked) errorColor.copy(alpha = 0.1f) else Color.Transparent,
-                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
-                ).clickable { playerConnection.service.toggleLike() },
+                .neoPanel(
+                    surface = if (isLiked) errorColor.copy(alpha = 0.1f) else Color.Transparent,
+                    outline = if (isLiked) errorColor else outlineColor,
+                    interactionSource = interactionSource,
+                )
+                .neoClickable(
+                    interactionSource = interactionSource,
+                    onClick = { playerConnection.service.toggleLike() },
+                ),
     ) {
         Icon(
             painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),

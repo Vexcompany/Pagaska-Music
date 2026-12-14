@@ -8,13 +8,19 @@
  */
 package com.metrolist.music.playback
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -25,10 +31,14 @@ import android.provider.Settings
 import android.transition.AutoTransition
 import android.transition.TransitionManager
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -48,19 +58,26 @@ import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.constants.PagaskaIslandEnabledKey
 import com.metrolist.music.constants.PagaskaIslandPositionKey
+import com.metrolist.music.db.entities.LyricsEntity
+import com.metrolist.music.lyrics.LyricsEntry
+import com.metrolist.music.lyrics.LyricsUtils
 import com.metrolist.music.playback.lockscreen.LockScreenLauncher
 import com.metrolist.music.utils.dataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Owns Pagaska Island's system-window lifecycle and binds it to the existing
@@ -78,11 +95,86 @@ internal class PagaskaIslandController(
     private var params: WindowManager.LayoutParams? = null
     private var enabled = false
     private var position = "TOP_CENTER"
-    private var expanded = false
-    private var minimized = false
-    private var islandCard: View? = null
+
+    /**
+     * Tiga mode Island (koreksi Vex: yang mengganggu bukan pil kecilnya,
+     * tapi tombol di state kecil — tombol pindah ke pil besar):
+     * - [BALL]: bola bersih, hanya cover art, nol tombol. Tap → [MINI].
+     * - [MINI]: pil kecil ala dynamic island, nempel atas-tengah, isi
+     *   hanya cover + nama lagu (bergeser hilang setelah beberapa
+     *   detik, lalu spotnya diisi baris lirik aktif — atau brand
+     *   "Pagaska Music" sesekali bila lagu tidak punya lirik) +
+     *   animasi equalizer, nol tombol. Tap → [PILL], swipe atas →
+     *   [BALL]. Ini state istirahat bawaan saat musik jalan.
+     * - [PILL]: pil besar, semua kontrol di sini (seek + transport +
+     *   Bubble + Sembunyi). Bubble → [BALL]; swipe atas / tap luar →
+     *   [MINI] (collapse satu tingkat).
+     */
+    private enum class IslandMode { BALL, MINI, PILL }
+
+    private var mode = IslandMode.MINI
+    // Mode dimuat sekali dari prefs pada render pertama; sesudah itu
+    // transisi eksplisit yang mengubahnya (render tidak menimpa mode
+    // dari prefs tiap event, supaya beda MINI/PILL tidak hilang).
+    private var modeLoaded = false
+    // Mode yang sedang benar-benar tampil (untuk deteksi transisi
+    // animasi); null saat overlay dilepas.
+    private var showingMode: IslandMode? = null
+    private var pillView: View? = null
+    private var miniView: View? = null
+    private var miniCoverView: ImageView? = null
+    private var miniTitleView: TextView? = null
+    private var miniLyricView: TextView? = null
+    private var equalizerView: EqualizerView? = null
     private var bubbleView: View? = null
     private var bubbleCoverView: ImageView? = null
+    // Kunci lagu terakhir yang terlihat render(), untuk mendeteksi ganti
+    // lagu (nama lagu pil kecil dimunculkan lagi). Bertahan melewati
+    // removeOverlay() supaya deteksi tetap jalan setelah lockscreen.
+    private var lastTrackKey: String? = null
+    // Animator teks pil kecil (nama lagu tumbuh/bergeser hilang dan
+    // baris lirik tumbuh/menyusut): satu animator bersama supaya
+    // animasi nama dan lirik tidak pernah bertabrakan di spot yang sama.
+    private var miniTextAnimator: ValueAnimator? = null
+    private val miniTitleFadeRunnable = Runnable { fadeOutMiniTitle() }
+    // Baris lirik lagu yang sedang diputar (dari database lokal,
+    // diparsing LyricsUtils). Kosong = tidak ada lirik tersinkron,
+    // pil kecil bersih. Diperbarui lewat observeLyricsForTrack().
+    private var lyricsLines: List<LyricsEntry> = emptyList()
+    private var lyricsOffsetMs = 0L
+    private var lyricsJob: Job? = null
+    private var lyricsTrackId: String? = null
+    // Indeks baris lirik yang sedang tampil; -1 = sebelum baris
+    // pertama, -2 = belum dievaluasi (paksa evaluasi ulang).
+    private var currentLyricIndex = -2
+    // Fase nama lagu pil kecil sudah selesai (nama sudah bergeser
+    // hilang), jadi spot teks boleh diisi baris lirik aktif.
+    private var miniTitleDone = false
+    private val lyricTickRunnable = Runnable {
+        updateMiniLyric(animate = true)
+        scheduleLyricTick()
+    }
+    // Brand placeholder "Pagaska Music" di spot teks pil kecil,
+    // khusus lagu TANPA lirik yang bisa dipakai (ide Vex: sesekali
+    // muncul supaya UI tidak terlalu sunyi). Lagu yang punya lirik
+    // tidak pernah menampilkan brand — termasuk intro sebelum baris
+    // pertama dan jeda antar bait. Siklusnya: sesudah nama lagu
+    // bergeser hilang, brand muncul di spot yang sama, bergeser
+    // hilang ke cover, pil bersih, lalu berulang sesekali selama
+    // lagu yang sama diputar (lihat maybeStartBrandCycle).
+    // lyricsResolved = flow database sudah mengantar hasil pertama
+    // untuk lagu ini, jadi "tidak ada lirik" adalah fakta, bukan
+    // sekadar belum termuat.
+    private var lyricsResolved = false
+    private var brandShowing = false
+    private var brandHiding = false
+    private var brandShowScheduled = false
+    private var brandShownSinceTitleDone = false
+    private val brandShowRunnable = Runnable {
+        brandShowScheduled = false
+        showBrand()
+    }
+    private val brandHideRunnable = Runnable { hideBrand() }
     private var minimizeButton: ImageButton? = null
     private var hideButton: ImageButton? = null
     private var bubbleStartX = 0f
@@ -90,6 +182,13 @@ internal class PagaskaIslandController(
     private var bubbleStartLeft = 0
     private var bubbleStartTop = 0
     private var bubbleDragging = false
+    private var pillStartX = 0f
+    private var pillStartY = 0f
+    private var pillStartLeft = 0
+    private var pillStartTop = 0
+    private var pillDragging = false
+    private var miniStartX = 0f
+    private var miniStartY = 0f
     private val islandPrefs by lazy { context.getSharedPreferences("pagaska_island_overlay", Context.MODE_PRIVATE) }
     private var userSeeking = false
     private var coverUrl: String? = null
@@ -101,7 +200,6 @@ internal class PagaskaIslandController(
     private var progressView: SeekBar? = null
     private var elapsedView: TextView? = null
     private var durationView: TextView? = null
-    private var expandedPanel: View? = null
     private var previousButton: ImageButton? = null
     private var nextButton: ImageButton? = null
 
@@ -111,7 +209,11 @@ internal class PagaskaIslandController(
             mainHandler.post {
                 val view = root ?: return@post
                 view.post {
-                    if (minimized) showBubble() else updateWindowPosition()
+                    when (mode) {
+                        IslandMode.BALL -> showBubble()
+                        IslandMode.MINI -> showMini()
+                        IslandMode.PILL -> updateWindowPosition()
+                    }
                 }
             }
         }
@@ -149,6 +251,7 @@ internal class PagaskaIslandController(
                 }
                 position = islandPosition
                 setPlayer(activePlayer)
+                if (!enabled) stopObservingLyrics()
                 if (!enabled || !Settings.canDrawOverlays(context)) {
                     removeOverlay()
                 } else {
@@ -189,7 +292,7 @@ internal class PagaskaIslandController(
             return
         }
         // The Island is a system overlay: without this gate it would float
-        // over the lock screen lyrics. Hide it (card and bubble alike —
+        // over the lock screen lyrics. Hide it (all three modes alike —
         // removeOverlay() drops the whole window) while
         // LockScreenActivity exists; render() recreates it when the
         // activity is gone (LockScreenLauncher.onVisibilityChanged).
@@ -226,8 +329,24 @@ internal class PagaskaIslandController(
             islandPrefs.edit().remove("hidden_track_key").apply()
         }
         val metadata = item.mediaMetadata
-        minimized = islandPrefs.getBoolean("minimized", false)
-        titleView?.text = metadata.title?.toString()?.takeIf(String::isNotBlank) ?: "Memutar musik"
+        if (!modeLoaded) {
+            // Makna prefs "minimized" yang disesuaikan untuk tiga mode:
+            // true = user eksplisit memilih bola; false/absen = pil
+            // kecil (state istirahat bawaan saat musik jalan). Pil besar
+            // tidak dipersist — setelah proses mati Island kembali
+            // sebagai pil kecil/bola, bukan langsung pil besar terbuka.
+            mode = if (islandPrefs.getBoolean("minimized", false)) {
+                IslandMode.BALL
+            } else {
+                IslandMode.MINI
+            }
+            modeLoaded = true
+        }
+        val artwork = metadata.artworkUri?.toString()
+        val view = root ?: createOverlay()?.also { root = it } ?: return
+        val title = metadata.title?.toString()?.takeIf(String::isNotBlank) ?: "Memutar musik"
+        titleView?.text = title
+        miniTitleView?.text = title
         artistView?.text = metadata.artist?.toString()?.takeIf(String::isNotBlank) ?: "Pagaska Music"
         playButton?.apply {
             contentDescription = if (activePlayer.isPlaying) "Jeda" else "Putar"
@@ -236,12 +355,9 @@ internal class PagaskaIslandController(
                 else android.R.drawable.ic_media_play,
             )
         }
-
-        val artwork = metadata.artworkUri?.toString()
-        val view = root ?: createOverlay()?.also { root = it } ?: return
         if (artwork != coverUrl) {
             coverUrl = artwork
-            listOfNotNull(coverView, bubbleCoverView).forEach { image ->
+            listOfNotNull(coverView, miniCoverView, bubbleCoverView).forEach { image ->
                 if (artwork.isNullOrBlank()) {
                     image.setImageResource(android.R.drawable.ic_media_play)
                 } else {
@@ -253,9 +369,49 @@ internal class PagaskaIslandController(
                 }
             }
         }
-        updateExpandedState()
-        if (minimized) showBubble() else showIslandCard()
-        updateWindowPosition()
+        when (mode) {
+            IslandMode.BALL -> showBubble()
+            IslandMode.MINI -> showMini()
+            IslandMode.PILL -> {
+                showPill()
+                updateWindowPosition()
+            }
+        }
+        // Ganti lagu saat pil kecil tampil: nama lagu dimunculkan lagi
+        // lalu bergeser hilang, sesudahnya spotnya diisi baris lirik
+        // aktif lagu baru (lihat showMiniTitle/updateMiniLyric). Di
+        // mode bola ganti lagu TIDAK memunculkan pil kecil — user
+        // eksplisit minimize, jadi cukup cover bola yang ter-update
+        // sampai user tap bola.
+        val key = trackKey(item)
+        if (key != lastTrackKey) {
+            lastTrackKey = key
+            observeLyricsForTrack(item.mediaId.takeIf { it.isNotBlank() })
+            if (mode == IslandMode.MINI) showMiniTitle()
+        } else if (lyricsJob == null && lyricsTrackId == null) {
+            // Island dinyalakan lagi di tengah lagu yang sama:
+            // observasi lirik sempat dihentikan saat nonaktif.
+            observeLyricsForTrack(item.mediaId.takeIf { it.isNotBlank() })
+        }
+        updateEqualizer()
+        // Seek/pause/play/ganti lagu masuk lewat render(): baris lirik
+        // dievaluasi ulang di sini (hanya berubah bila indeks baris
+        // berubah) dan tick batas baris berikut dijadwalkan ulang.
+        updateMiniLyric(animate = true)
+        scheduleLyricTick()
+        // Brand placeholder lagu tanpa lirik: play memulai/melanjutkan
+        // siklusnya; pause membatalkan kemunculan berikutnya dan
+        // membiarkan brand yang sedang tampil bergeser hilang, tanpa
+        // diulangi sampai diputar lagi (render() saat play yang
+        // memulai lagi). Di mode selain pil kecil maybeStartBrandCycle
+        // tidak melakukan apa-apa (brandEligible memeriksa mode).
+        if (activePlayer.isPlaying) {
+            maybeStartBrandCycle()
+        } else {
+            mainHandler.removeCallbacks(brandShowRunnable)
+            brandShowScheduled = false
+            if (brandShowing && !brandHiding) hideBrand()
+        }
         updateProgress()
         if (view.parent == null) return
         mainHandler.removeCallbacks(progressUpdater)
@@ -269,6 +425,22 @@ internal class PagaskaIslandController(
             clipChildren = false
             clipToPadding = false
             background = roundedRect(islandInk, neoCorner, islandInk, 0)
+            // Tap di luar island saat pil besar tampil -> collapse satu
+            // tingkat jadi pil kecil. FLAG_WATCH_OUTSIDE_TOUCH (dipasang
+            // hanya saat pil besar tampil, lihat setOutsideTouchWatch)
+            // memberi tahu window ini ada sentuhan di luar, sementara
+            // FLAG_NOT_TOUCH_MODAL memastikan sentuhan itu tetap
+            // diteruskan ke aplikasi di bawahnya — area sentuh island
+            // tetap hanya sebesar island itu sendiri, bukan strip mati
+            // ujung-ke-ujung.
+            setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE &&
+                    mode == IslandMode.PILL
+                ) {
+                    goToMini()
+                }
+                false
+            }
         }
 
         val card = LinearLayout(context).apply {
@@ -276,10 +448,88 @@ internal class PagaskaIslandController(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(9), dp(8), dp(9), dp(8))
             background = roundedRect(NeoBrutalismPalette.Yellow.toArgb(), neoCorner, islandInk, 3)
+            // Semua mode mulai tersembunyi supaya tidak berkedip sebelum
+            // render() memilih mode yang tampil.
+            visibility = View.GONE
         }
-        islandCard = card
+        pillView = card
         shell.addView(
             card,
+            FrameLayout.LayoutParams(-2, -2).apply {
+                rightMargin = dp(4)
+                bottomMargin = dp(4)
+            },
+        )
+
+        // Pil kecil ala dynamic island: nempel atas-tengah, isi hanya
+        // cover + nama lagu (transient — muncul saat lagu mulai/ganti,
+        // lalu bergeser masuk ke cover dan hilang; spotnya sesudah itu
+        // diisi baris lirik aktif, atau brand "Pagaska Music" sesekali
+        // bila lagu tidak punya lirik) + equalizer. NOL tombol di
+        // sini; semua kontrol ada di pil besar. Tap -> pil besar,
+        // swipe ke atas -> bola. Tidak di-drag.
+        val mini = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), dp(5), dp(9), dp(5))
+            background = roundedRect(NeoBrutalismPalette.Yellow.toArgb(), 50, islandInk, 3)
+            contentDescription = "Pagaska Island, ketuk untuk membuka kontrol musik"
+            visibility = View.GONE
+        }
+        miniView = mini
+        val miniCover = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageResource(android.R.drawable.ic_media_play)
+            background = roundedRect(islandPanel, 50, islandInk, 2)
+            clipToOutline = true
+            contentDescription = "Sampul album"
+        }
+        miniCoverView = miniCover
+        mini.addView(miniCover, LinearLayout.LayoutParams(dp(28), dp(28)))
+        miniTitleView = TextView(context).apply {
+            text = "Pagaska Music"
+            textSize = 13f
+            maxLines = 1
+            maxWidth = dp(140)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(islandInk)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        mini.addView(
+            miniTitleView,
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(7) },
+        )
+        // Baris lirik aktif, di spot yang sama dengan nama lagu
+        // (sesudah nama bergeser hilang). Spot yang sama juga dipakai
+        // brand placeholder "Pagaska Music" pada lagu tanpa lirik.
+        // Lebar maksimum sama dengan nama lagu, ellipsize 1 baris,
+        // tanpa marquee. Mulai tersembunyi: fase nama lagu dulu,
+        // baru lirik/brand.
+        miniLyricView = TextView(context).apply {
+            textSize = 13f
+            maxLines = 1
+            maxWidth = dp(140)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(islandInk)
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+        }
+        mini.addView(
+            miniLyricView,
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(7) },
+        )
+        val equalizer = EqualizerView(context, islandInk)
+        equalizerView = equalizer
+        mini.addView(
+            equalizer,
+            LinearLayout.LayoutParams(dp(20), dp(16)).apply { marginStart = dp(7) },
+        )
+        mini.setOnTouchListener { _, event -> handleMiniTouch(event) }
+        // TalkBack: double-tap memanggil performClick() langsung ->
+        // pil besar, tanpa mengganggu tap/swipe biasa.
+        mini.setOnClickListener { goToPill() }
+        shell.addView(
+            mini,
             FrameLayout.LayoutParams(-2, -2).apply {
                 rightMargin = dp(4)
                 bottomMargin = dp(4)
@@ -299,7 +549,7 @@ internal class PagaskaIslandController(
             contentDescription = "Sampul album"
         }
         coverView = cover
-        topRow.addView(cover, LinearLayout.LayoutParams(dp(34), dp(34)))
+        topRow.addView(cover, LinearLayout.LayoutParams(dp(42), dp(42)))
 
         val labels = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -308,7 +558,7 @@ internal class PagaskaIslandController(
         }
         titleView = TextView(context).apply {
             text = "Pagaska Music"
-            textSize = 11f
+            textSize = 13f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(islandInk)
@@ -316,24 +566,24 @@ internal class PagaskaIslandController(
         }
         artistView = TextView(context).apply {
             text = "Sedang diputar"
-            textSize = 9f
+            textSize = 10f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(Color.rgb(45, 45, 45))
         }
         labels.addView(titleView)
         labels.addView(artistView)
-        topRow.addView(labels, LinearLayout.LayoutParams(dp(118), dp(36), 1f))
+        topRow.addView(labels, LinearLayout.LayoutParams(dp(124), dp(42)))
 
         previousButton = islandButton(
             android.R.drawable.ic_media_previous,
             "Sebelumnya",
-            dp(30),
+            dp(34),
         ) { player?.seekToPreviousMediaItem() }
         playButton = islandButton(
             android.R.drawable.ic_media_pause,
             "Putar atau jeda",
-            dp(32),
+            dp(38),
         ) {
             player?.let { if (it.isPlaying) it.pause() else it.play() }
             render()
@@ -346,7 +596,7 @@ internal class PagaskaIslandController(
             bubbleIconDrawable(),
             "Jadi bubble — musik tetap berjalan",
             dp(28),
-        ) { minimizeIsland() }
+        ) { goToBall() }
         hideButton = islandButton(
             android.R.drawable.ic_menu_close_clear_cancel,
             "Sembunyikan Island sampai lagu berikutnya",
@@ -355,28 +605,24 @@ internal class PagaskaIslandController(
         nextButton = islandButton(
             android.R.drawable.ic_media_next,
             "Berikutnya",
-            dp(30),
+            dp(34),
         ) { player?.seekToNextMediaItem() }
-        topRow.addView(previousButton)
-        topRow.addView(playButton)
-        topRow.addView(nextButton)
+        // Baris atas pil besar: cover + judul/artis + minimize-jadi-bola
+        // + Sembunyi. Transport TIDAK di baris ini (dan tidak ada di
+        // bola/pil kecil sama sekali) — prev/play/next ada di baris
+        // transport di bawah seek bar, hanya di pil besar ini.
         topRow.addView(labeledColumn(minimizeButton, "Bubble"))
         topRow.addView(labeledColumn(hideButton, "Sembunyi"))
         card.addView(topRow)
 
         val details = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(2), dp(8), dp(2), 0)
-        }
-        val timeRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(6), dp(2), 0)
         }
         elapsedView = timeLabel("0:00")
         durationView = timeLabel("0:00")
-        timeRow.addView(elapsedView, LinearLayout.LayoutParams(0, -2, 1f))
-        timeRow.addView(durationView)
-        details.addView(timeRow)
+        details.addView(elapsedView)
 
         progressView = SeekBar(context).apply {
             max = 1000
@@ -403,12 +649,43 @@ internal class PagaskaIslandController(
                 }
             })
         }
-        details.addView(progressView, LinearLayout.LayoutParams(-1, dp(28)))
-        expandedPanel = details
+        details.addView(
+            progressView,
+            LinearLayout.LayoutParams(0, dp(28), 1f).apply {
+                marginStart = dp(6)
+                marginEnd = dp(6)
+            },
+        )
+        details.addView(durationView)
         card.addView(details)
 
-        // The full island stays anchored; only the minimized bubble is draggable.
-        card.setOnClickListener { setExpanded(!expanded) }
+        val transportRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, 0)
+        }
+        transportRow.addView(previousButton)
+        transportRow.addView(playButton)
+        transportRow.addView(nextButton)
+        card.addView(transportRow, LinearLayout.LayoutParams(-1, -2))
+
+        // Pil besar bisa di-drag seperti bola (pola yang sama: touch slop
+        // membedakan drag dari tap, batas area yang sama, posisi tersimpan
+        // di island_x/island_y). Listener ini hanya menerima sentuhan yang
+        // jatuh langsung di pil (judul/artis/padding); tombol dan SeekBar
+        // adalah child yang mengonsumsi sentuhannya sendiri, jadi drag
+        // tidak mengganggu kontrol. Swipe ke atas pada pil besar collapse
+        // satu tingkat jadi pil kecil (lihat handlePillDrag).
+        card.setOnTouchListener { _, event -> handlePillDrag(event) }
+
+        // Aksesibilitas (TalkBack): OnTouchListener yang mengembalikan
+        // true mematikan OnClickListener untuk sentuhan, tapi TalkBack
+        // double-tap memanggil performClick() langsung — listener ini
+        // hanya hidup lewat jalur itu, jadi collapse pil besar jadi pil
+        // kecil tetap bisa diakses tanpa mengganggu drag/tap biasa.
+        // (Bola -> pil kecil lewat OnClickListener bola di showBubble,
+        // pil kecil -> pil besar lewat OnClickListener pil kecil.)
+        card.setOnClickListener { goToMini() }
 
         val layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -437,11 +714,36 @@ internal class PagaskaIslandController(
         }
     }
 
-    private fun minimizeIsland() {
-        minimized = true
+    /**
+     * Minimize eksplisit jadi bola. Pilihan ini dipersist
+     * (`minimized=true`): ganti lagu TIDAK memunculkan pil kecil,
+     * Island tetap bola (cover ter-update) sampai user tap bola.
+     */
+    private fun goToBall() {
+        mode = IslandMode.BALL
         islandPrefs.edit().putBoolean("minimized", true).apply()
-        expanded = false
+        root?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         showBubble()
+    }
+
+    /**
+     * Ke pil kecil (state istirahat): dari bola (tap), atau collapse
+     * satu tingkat dari pil besar (swipe atas / tap luar / TalkBack).
+     */
+    private fun goToMini() {
+        mode = IslandMode.MINI
+        islandPrefs.edit().putBoolean("minimized", false).apply()
+        root?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        showMini()
+    }
+
+    /** Ke pil besar (semua kontrol): dari pil kecil (tap). */
+    private fun goToPill() {
+        mode = IslandMode.PILL
+        islandPrefs.edit().putBoolean("minimized", false).apply()
+        root?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        showPill()
+        updateWindowPosition()
     }
 
     /**
@@ -453,7 +755,13 @@ internal class PagaskaIslandController(
      */
     private fun hideIslandUntilNextTrack() {
         val item = player?.currentMediaItem ?: return
-        islandPrefs.edit().putString("hidden_track_key", trackKey(item)).apply()
+        // Kembali di lagu berikutnya sebagai pil kecil (state
+        // istirahat), bukan bola dan bukan langsung pil besar.
+        mode = IslandMode.MINI
+        islandPrefs.edit()
+            .putString("hidden_track_key", trackKey(item))
+            .putBoolean("minimized", false)
+            .apply()
         removeOverlay()
         Toast.makeText(
             context,
@@ -470,13 +778,31 @@ internal class PagaskaIslandController(
                 item.mediaMetadata.artist?.toString(),
             ).joinToString(" — ").takeIf { it.isNotBlank() } ?: "unknown"
 
-    private fun restoreIsland() {
-        minimized = false
-        islandPrefs.edit().putBoolean("minimized", false).apply()
-        bubbleView?.let { root?.removeView(it) }
-        bubbleView = null
-        showIslandCard()
-        updateWindowPosition()
+    /**
+     * Pasang/lepas FLAG_WATCH_OUTSIDE_TOUCH: hanya saat pil besar
+     * tampil, tap di luar island perlu collapse jadi pil kecil. Di
+     * mode bola/pil kecil flag dilepas supaya sentuhan di luar tidak
+     * menghasilkan event apa pun ke window ini. FLAG_NOT_TOUCH_MODAL
+     * selalu terpasang, jadi sentuhan di luar tetap diteruskan ke
+     * aplikasi di bawahnya.
+     */
+    private fun setOutsideTouchWatch(watch: Boolean) {
+        val window = params ?: return
+        val flag = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        window.flags = if (watch) window.flags or flag else window.flags and flag.inv()
+    }
+
+    /** Animasi masuk state: fade + scale dari 88%, tanpa dependensi baru. */
+    private fun animateStateIn(view: View) {
+        view.alpha = 0f
+        view.scaleX = 0.88f
+        view.scaleY = 0.88f
+        view.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(180L)
+            .start()
     }
 
     private fun animateOverlayChange() {
@@ -486,27 +812,671 @@ internal class PagaskaIslandController(
         }
     }
 
-    private fun showIslandCard() {
+    private fun showPill() {
+        val transition = showingMode != IslandMode.PILL
+        showingMode = IslandMode.PILL
         animateOverlayChange()
+        setOutsideTouchWatch(true)
+        cancelMiniTextAnimations()
+        mainHandler.removeCallbacks(lyricTickRunnable)
         root?.background = roundedRect(islandInk, neoCorner, islandInk, 0)
-        islandCard?.visibility = View.VISIBLE
+        pillView?.visibility = View.VISIBLE
+        miniView?.visibility = View.GONE
         bubbleView?.visibility = View.GONE
+        // render() memanggil ini tiap event player; animasi masuk hanya
+        // saat benar-benar pindah mode, bukan tiap render.
+        if (transition) pillView?.let { animateStateIn(it) }
+        updateEqualizer()
         root?.post { root?.let { view -> params?.let { runCatching { windowManager.updateViewLayout(view, it) } } } }
+    }
+
+    private fun showMini() {
+        val transition = showingMode != IslandMode.MINI
+        showingMode = IslandMode.MINI
+        animateOverlayChange()
+        setOutsideTouchWatch(false)
+        root?.background = roundedRect(islandInk, 50, islandInk, 0)
+        pillView?.visibility = View.GONE
+        bubbleView?.visibility = View.GONE
+        miniView?.visibility = View.VISIBLE
+        if (transition) {
+            miniView?.let { animateStateIn(it) }
+            // Masuk mode pil kecil: nama lagu muncul transient lalu
+            // bergeser masuk ke cover dan hilang (lihat showMiniTitle).
+            showMiniTitle()
+        }
+        positionMiniPill()
+        updateEqualizer()
+    }
+
+    /**
+     * Pil kecil nempel atas-tengah di bawah status bar/cutout, seperti
+     * dynamic island referensi. Tidak di-drag dan tidak mengikuti
+     * preset posisi (preset tetap berlaku untuk posisi awal pil
+     * besar). Gravity CENTER_HORIZONTAL menjaga pil tetap di tengah
+     * saat lebarnya berubah karena nama lagu muncul/bergeser hilang.
+     */
+    private fun positionMiniPill() {
+        val view = root ?: return
+        val window = params ?: return
+        val area = PagaskaIslandGeometry.read(context, windowManager, view)
+        window.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        window.x = 0
+        window.y = area.topClearancePx(dp(12))
+        runCatching { windowManager.updateViewLayout(view, window) }
+    }
+
+    /**
+     * Nama lagu pil kecil bersifat transient (keputusan Vex): muncul
+     * saat lagu mulai/ganti atau saat masuk mode pil kecil, tampil
+     * selama [MINI_TITLE_VISIBLE_MS], lalu bergeser masuk ke arah
+     * cover art dan menghilang ke daerah cover (bukan fade di
+     * tempat). Sesudah itu spot yang sama diisi baris lirik aktif
+     * (lihat updateMiniLyric) sampai lagu berikutnya memunculkan
+     * nama lagi.
+     */
+    private fun showMiniTitle() {
+        val title = miniTitleView ?: return
+        cancelMiniTextAnimations()
+        // Fase nama baru (ganti lagu / masuk pil kecil): brand lagu
+        // tanpa lirik boleh muncul lagi sebagai kemunculan pertama
+        // sesudah nama bergeser hilang.
+        brandShownSinceTitleDone = false
+        // Fase nama lagu mengambil spot teks pil kecil; baris lirik
+        // menunggu sampai nama bergeser hilang (onMiniTitleDone).
+        miniTitleDone = false
+        mainHandler.removeCallbacks(lyricTickRunnable)
+        hideMiniLyric(animate = false)
+        currentLyricIndex = -2
+        if (!MINI_TITLE_ALWAYS_VISIBLE && MINI_TITLE_VISIBLE_MS <= 0L) {
+            // Selalu bersih: nama tidak pernah ditampilkan, spot teks
+            // langsung untuk baris lirik aktif.
+            title.visibility = View.GONE
+            title.translationX = 0f
+            title.alpha = 1f
+            onMiniTitleDone()
+            return
+        }
+        animateMiniTextIn(title)
+        if (!MINI_TITLE_ALWAYS_VISIBLE) {
+            mainHandler.postDelayed(miniTitleFadeRunnable, MINI_TITLE_VISIBLE_MS)
+        }
+        // MINI_TITLE_ALWAYS_VISIBLE: nama tidak pernah pergi, jadi
+        // spot teks tidak pernah bebas untuk lirik (miniTitleDone
+        // tetap false) — pilihan sadar, lihat PATCHES.md.
+    }
+
+    /**
+     * Teks pil kecil (nama lagu / baris lirik) muncul dari arah cover:
+     * lebar menyusut->alami, geser masuk, fade, supaya pil tumbuh
+     * halus bukan melompat. Lebar alami diukur dengan batas maxWidth
+     * yang sama (140dp).
+     */
+    private fun animateMiniTextIn(view: TextView) {
+        view.animate().cancel()
+        view.layoutParams = view.layoutParams.apply {
+            width = LinearLayout.LayoutParams.WRAP_CONTENT
+            if (this is LinearLayout.LayoutParams) marginStart = dp(7)
+        }
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(dp(140), View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val targetWidth = view.measuredWidth
+        view.visibility = View.VISIBLE
+        view.translationY = 0f
+        if (targetWidth <= 0) {
+            view.translationX = 0f
+            view.alpha = 1f
+            return
+        }
+        miniTextAnimator?.removeAllListeners()
+        miniTextAnimator?.cancel()
+        miniTextAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                view.layoutParams = view.layoutParams.apply {
+                    width = (targetWidth * f).roundToInt()
+                    if (this is LinearLayout.LayoutParams) {
+                        marginStart = (dp(7) * f).roundToInt()
+                    }
+                }
+                view.translationX = -dp(16) * (1f - f)
+                view.alpha = f
+                view.requestLayout()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    // Lebar kembali alami supaya teks berikutnya (baris
+                    // lirik lain) tidak terpotong lebar eksplisit ini.
+                    view.layoutParams = view.layoutParams.apply {
+                        width = LinearLayout.LayoutParams.WRAP_CONTENT
+                        if (this is LinearLayout.LayoutParams) marginStart = dp(7)
+                    }
+                    view.translationX = 0f
+                    view.alpha = 1f
+                }
+            })
+            start()
+        }
+    }
+
+    /**
+     * Fase nama lagu selesai: spot teks pil kecil bebas, baris lirik
+     * aktif boleh tampil dan tick batas baris mulai jalan.
+     */
+    private fun onMiniTitleDone() {
+        miniTitleDone = true
+        updateMiniLyric(animate = true)
+        scheduleLyricTick()
+        // Lagu tanpa lirik: spot yang baru bebas diisi brand
+        // placeholder (kemunculan pertama), bukan dibiarkan sunyi.
+        maybeStartBrandCycle()
+    }
+
+    /**
+     * Teks pil kecil bergeser masuk ke arah cover art dan
+     * menghilang ke daerah cover: geser kiri + menyusut + memudar
+     * bersamaan, sehingga terlihat tersedot masuk ke cover, bukan
+     * fade di tempat. Dipakai nama lagu (fadeOutMiniTitle) dan
+     * brand placeholder (hideBrand) supaya animasinya sama.
+     * [onDone] dipanggil sesudah teks benar-benar hilang (atau
+     * langsung bila teks memang tidak tampil).
+     */
+    private fun slideMiniTextIntoCover(view: TextView, onDone: () -> Unit) {
+        miniTextAnimator?.removeAllListeners()
+        miniTextAnimator?.cancel()
+        val startWidth = view.width
+        if (startWidth <= 0 || view.visibility != View.VISIBLE) {
+            view.visibility = View.GONE
+            view.translationX = 0f
+            view.alpha = 1f
+            onDone()
+            return
+        }
+        // Jarak geser: cukup sampai pusat teks mencapai daerah cover
+        // (cover 28dp + margin 7dp di kiri teks).
+        val slidePx = dp(35) + startWidth * 0.45f
+        miniTextAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 380L
+            interpolator = AccelerateInterpolator(1.1f)
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                view.layoutParams = view.layoutParams.apply {
+                    width = (startWidth * (1f - f)).roundToInt()
+                    if (this is LinearLayout.LayoutParams) {
+                        marginStart = (dp(7) * (1f - f)).roundToInt()
+                    }
+                }
+                view.translationX = -slidePx * f
+                view.alpha = 1f - f * f
+                view.requestLayout()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    view.visibility = View.GONE
+                    view.translationX = 0f
+                    view.alpha = 1f
+                    onDone()
+                }
+            })
+            start()
+        }
+    }
+
+    /**
+     * Nama lagu bergeser hilang ke cover; sesudahnya spot teks bebas
+     * untuk baris lirik aktif — atau brand placeholder pada lagu
+     * tanpa lirik (onMiniTitleDone).
+     */
+    private fun fadeOutMiniTitle() {
+        val title = miniTitleView ?: return
+        if (mode != IslandMode.MINI) return
+        slideMiniTextIntoCover(title) { onMiniTitleDone() }
+    }
+
+    /**
+     * Brand placeholder hanya untuk lagu yang benar-benar tidak
+     * punya lirik yang bisa dipakai: hasil database sudah tiba
+     * (lyricsResolved) dan tidak ada satu pun baris lirik yang
+     * layak tampil. Lagu berlirik tidak pernah eligible, jadi brand
+     * tidak flicker di intro/jeda antar bait.
+     */
+    private fun brandEligible(): Boolean =
+        mode == IslandMode.MINI && miniTitleDone && lyricsResolved &&
+            !hasUsableLyrics() && BRAND_PLACEHOLDER_VISIBLE_MS > 0L
+
+    /**
+     * Mulai/lanjutkan siklus brand bila eligible dan lagu diputar.
+     * Kemunculan pertama sesudah nama lagu hilang tampil langsung;
+     * kemunculan berikutnya dijadwalkan sesudah jeda pil bersih
+     * [BRAND_PLACEHOLDER_REPEAT_MS]. Idempoten: aman dipanggil dari
+     * render() tiap event player. Pause tidak memulai siklus —
+     * render() saat play yang mencoba lagi.
+     */
+    private fun maybeStartBrandCycle() {
+        if (!brandEligible() || brandShowing || brandShowScheduled) return
+        if (player?.isPlaying != true) return
+        if (!brandShownSinceTitleDone) {
+            showBrand()
+        } else if (BRAND_PLACEHOLDER_REPEAT_MS > 0L) {
+            brandShowScheduled = true
+            mainHandler.postDelayed(brandShowRunnable, BRAND_PLACEHOLDER_REPEAT_MS)
+        }
+        // BRAND_PLACEHOLDER_REPEAT_MS <= 0: brand hanya muncul sekali
+        // sesudah nama lagu, tidak diulangi.
+    }
+
+    /**
+     * Tampilkan brand di spot teks yang sama dengan baris lirik
+     * (miniLyricView), muncul dari arah cover seperti nama lagu,
+     * lalu jadwalkan bergeser hilang sesudah
+     * [BRAND_PLACEHOLDER_VISIBLE_MS].
+     */
+    private fun showBrand() {
+        val view = miniLyricView ?: return
+        if (!brandEligible() || player?.isPlaying != true) return
+        brandShowing = true
+        brandHiding = false
+        brandShownSinceTitleDone = true
+        view.text = "Pagaska Music"
+        animateMiniTextIn(view)
+        mainHandler.removeCallbacks(brandHideRunnable)
+        mainHandler.postDelayed(brandHideRunnable, BRAND_PLACEHOLDER_VISIBLE_MS)
+    }
+
+    /**
+     * Brand bergeser masuk ke cover dan hilang (animasi yang sama
+     * dengan nama lagu), lalu kemunculan berikutnya dijadwalkan
+     * sesudah jeda pil bersih. Bila lagu dijeda di tengah tampil,
+     * render() memanggil ini juga: brand bergeser hilang dan tidak
+     * diulangi sampai diputar lagi.
+     */
+    private fun hideBrand() {
+        mainHandler.removeCallbacks(brandHideRunnable)
+        val view = miniLyricView
+        if (view == null || !brandShowing || brandHiding) {
+            if (view == null) {
+                brandShowing = false
+                brandHiding = false
+            }
+            return
+        }
+        brandHiding = true
+        slideMiniTextIntoCover(view) {
+            brandShowing = false
+            brandHiding = false
+            maybeStartBrandCycle()
+        }
+    }
+
+    /**
+     * Batalkan siklus brand tanpa menyentuh view (spot teks
+     * diarbitrasi pemanggil, mis. baris lirik yang baru tiba
+     * mengambil alih spot lewat updateMiniLyric).
+     */
+    private fun cancelBrandCycle() {
+        mainHandler.removeCallbacks(brandShowRunnable)
+        mainHandler.removeCallbacks(brandHideRunnable)
+        brandShowScheduled = false
+        brandShowing = false
+        brandHiding = false
+    }
+
+    private fun cancelMiniTextAnimations() {
+        mainHandler.removeCallbacks(miniTitleFadeRunnable)
+        // Siklus brand ikut dibatalkan: fungsi ini dipanggil saat
+        // meninggalkan pil kecil (bola/pil besar/overlay dilepas)
+        // dan saat fase nama dimulai ulang (ganti lagu / masuk pil
+        // kecil), jadi tidak ada kemunculan brand yang tertinggal
+        // terjadwal di mode lain.
+        cancelBrandCycle()
+        // Listener dilepas sebelum cancel supaya onAnimationEnd
+        // (yang memicu onMiniTitleDone) tidak ikut terpanggil saat
+        // animasi dibatalkan karena pindah mode/ganti lagu.
+        miniTextAnimator?.removeAllListeners()
+        miniTextAnimator?.cancel()
+        miniTextAnimator = null
+        miniTitleView?.animate()?.cancel()
+        miniLyricView?.animate()?.cancel()
+    }
+
+    /**
+     * Amati lirik lagu yang sedang diputar dari database lokal (tabel
+     * lyrics, kunci = mediaId lagu, sama dengan kunci yang dipakai
+     * MusicService/Player). Island TIDAK mem-fetch lirik sendiri:
+     * yang ditampilkan hanya lirik yang sudah ada di database
+     * (di-fetch MusicService saat ShowLyrics aktif, atau pernah
+     * dibuka user di player/lockscreen). Tidak ada baris /
+     * LYRICS_NOT_FOUND / lirik tanpa timestamp (ter-parse jadi list
+     * kosong) = tidak ada lirik yang bisa dipakai: pil kecil bersih
+     * diselingi brand placeholder sesekali (maybeStartBrandCycle).
+     * Fail-open di semua jalur: error baca/parse tidak mengganggu
+     * pemutaran. Baris kredit sudah disaring LyricsHelper sebelum
+     * disimpan, jadi tidak perlu disaring lagi di sini. Offset lirik
+     * per lagu (lyricsOffset) ikut diamati supaya baris aktif sama
+     * dengan yang ditampilkan player.
+     */
+    private fun observeLyricsForTrack(mediaId: String?) {
+        if (mediaId == lyricsTrackId && lyricsJob != null) return
+        lyricsJob?.cancel()
+        lyricsJob = null
+        // "" = lagu tanpa mediaId (tidak ada lirik untuk diamati),
+        // dibedakan dari null = belum mengamati apa pun.
+        lyricsTrackId = mediaId ?: ""
+        lyricsLines = emptyList()
+        lyricsOffsetMs = 0L
+        currentLyricIndex = -2
+        lyricsResolved = false
+        if (mediaId.isNullOrBlank()) {
+            // Tanpa mediaId tidak ada lirik yang bisa diamati:
+            // "tidak ada lirik" sudah pasti, jadi brand boleh jalan
+            // sesudah nama lagu hilang (onMiniTitleDone).
+            lyricsResolved = true
+            updateMiniLyric(animate = false)
+            return
+        }
+        lyricsJob = scope.launch {
+            combine(
+                context.database.lyrics(mediaId),
+                context.database.song(mediaId),
+            ) { entity, song ->
+                entity to (song?.song?.lyricsOffset ?: 0)
+            }.catch {
+                // Fail-open: gagal baca database = pil kecil bersih.
+            }.collect { (entity, offset) ->
+                val parsed = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val raw = entity?.lyrics
+                        if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
+                            emptyList()
+                        } else {
+                            LyricsUtils.parseLyrics(raw)
+                        }
+                    }.getOrDefault(emptyList())
+                }
+                // Lagu bisa sudah berganti selagi parsing di latar.
+                if (lyricsTrackId != mediaId) return@collect
+                lyricsLines = parsed
+                lyricsOffsetMs = offset.toLong()
+                lyricsResolved = true
+                currentLyricIndex = -2
+                // Lirik yang bisa dipakai tiba (mis. baru selesai
+                // di-fetch di tengah lagu): brand menyerah, spot teks
+                // diambil alih baris lirik di updateMiniLyric.
+                if (hasUsableLyrics()) cancelBrandCycle()
+                updateMiniLyric(animate = true)
+                scheduleLyricTick()
+                // Hasil database tiba sesudah nama lagu hilang dan
+                // ternyata tidak ada lirik: siklus brand mulai dari
+                // sini. Bila nama belum hilang, onMiniTitleDone yang
+                // memulainya (panggilan ini tidak melakukan apa-apa).
+                maybeStartBrandCycle()
+            }
+        }
+    }
+
+    private fun stopObservingLyrics() {
+        lyricsJob?.cancel()
+        lyricsJob = null
+        lyricsTrackId = null
+        lyricsLines = emptyList()
+        lyricsOffsetMs = 0L
+        currentLyricIndex = -2
+        lyricsResolved = false
+        cancelBrandCycle()
+        mainHandler.removeCallbacks(lyricTickRunnable)
+    }
+
+    /**
+     * Baris kosong (jeda antar bait) dan baris simbol saja
+     * (instrumental, mis. "♪") tidak layak tampil di pil kecil.
+     */
+    private fun isDisplayableLyricText(text: String): Boolean {
+        val trimmed = text.trim()
+        return trimmed.isNotEmpty() && !trimmed.all { it in "♪♫•·-— " }
+    }
+
+    /** Teks baris lirik yang layak tampil; null = pil bersih. */
+    private fun lyricTextAt(index: Int): String? {
+        val text = lyricsLines.getOrNull(index)?.text?.trim() ?: return null
+        return if (isDisplayableLyricText(text)) text else null
+    }
+
+    /**
+     * Lagu punya lirik yang bisa dipakai di pil kecil: ada minimal
+     * satu baris tersinkron yang layak tampil. Lirik tanpa timestamp
+     * ter-parse jadi list kosong, dan lirik yang semua barisnya
+     * kosong/simbol saja juga dihitung tidak usable — keduanya
+     * membuat spot teks kosong sepanjang lagu, jadi brand
+     * placeholder yang mengisinya sesekali. Sebaliknya, satu baris
+     * layak saja cukup membuat brand tidak pernah tampil, termasuk
+     * di intro dan jeda antar bait.
+     */
+    private fun hasUsableLyrics(): Boolean =
+        lyricsLines.any { isDisplayableLyricText(it.text) }
+
+    /**
+     * Tampilkan baris lirik aktif di spot teks pil kecil (spot yang
+     * sama dengan nama lagu, sesudah nama bergeser hilang). Dipanggil
+     * dari render() (play/pause/seek/ganti lagu), tick batas baris,
+     * dan saat lirik selesai dimuat; UI hanya berubah bila indeks
+     * baris berubah. Baris kosong / jeda antar bait / sebelum baris
+     * pertama / tidak ada lirik = pil bersih (cover + equalizer).
+     * Pause tidak menyembunyikan baris terakhir: posisi beku, indeks
+     * sama, teks tetap tampil.
+     */
+    private fun updateMiniLyric(animate: Boolean) {
+        val view = miniLyricView ?: return
+        // Brand placeholder sedang mengisi spot teks (lagu tanpa
+        // lirik): evaluasi lirik tidak boleh menyembunyikannya.
+        // Bila lirik usable tiba-tiba ada, collect membatalkan brand
+        // dulu (cancelBrandCycle) sebelum memanggil fungsi ini, jadi
+        // baris lirik tetap mengambil alih spot.
+        if (brandShowing && !hasUsableLyrics()) return
+        val index = if (mode == IslandMode.MINI && miniTitleDone && lyricsLines.isNotEmpty()) {
+            LyricsUtils.findCurrentLineIndex(
+                lyricsLines,
+                (player?.currentPosition ?: 0L) + lyricsOffsetMs,
+            )
+        } else {
+            -1
+        }
+        val text = lyricTextAt(index)
+        if (text == null) {
+            currentLyricIndex = index
+            hideMiniLyric(animate)
+            return
+        }
+        if (index == currentLyricIndex && view.visibility == View.VISIBLE &&
+            view.text?.toString() == text
+        ) {
+            return
+        }
+        currentLyricIndex = index
+        if (view.visibility == View.VISIBLE && animate) {
+            // Ganti baris: crossfade + geser vertikal singkat. Animator
+            // lebar (tumbuh/menyusut) dihentikan dan lebar dikembalikan
+            // ke WRAP_CONTENT supaya baris baru tidak terpotong lebar
+            // baris lama; perubahan lebar pil dianimasikan
+            // AutoTransition saat teks benar-benar diganti.
+            miniTextAnimator?.removeAllListeners()
+            miniTextAnimator?.cancel()
+            view.layoutParams = view.layoutParams.apply {
+                width = LinearLayout.LayoutParams.WRAP_CONTENT
+                if (this is LinearLayout.LayoutParams) marginStart = dp(7)
+            }
+            view.animate().cancel()
+            view.animate()
+                .alpha(0f)
+                .translationY(dp(4).toFloat())
+                .setDuration(120L)
+                .withEndAction {
+                    // Baris bisa sudah berganti lagi selagi fade-out.
+                    if (currentLyricIndex != index) return@withEndAction
+                    animateOverlayChange()
+                    view.text = text
+                    view.translationY = -dp(4).toFloat()
+                    view.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(160L)
+                        .start()
+                }
+                .start()
+        } else {
+            miniTextAnimator?.removeAllListeners()
+            miniTextAnimator?.cancel()
+            view.animate().cancel()
+            view.text = text
+            if (animate) {
+                // Muncul dari bersih: tumbuh dari arah cover seperti
+                // nama lagu.
+                animateMiniTextIn(view)
+            } else {
+                view.visibility = View.VISIBLE
+                view.alpha = 1f
+                view.translationX = 0f
+                view.translationY = 0f
+                view.layoutParams = view.layoutParams.apply {
+                    width = LinearLayout.LayoutParams.WRAP_CONTENT
+                    if (this is LinearLayout.LayoutParams) marginStart = dp(7)
+                }
+            }
+        }
+    }
+
+    private fun hideMiniLyric(animate: Boolean) {
+        val view = miniLyricView ?: return
+        view.animate().cancel()
+        if (view.visibility != View.VISIBLE) return
+        val startWidth = view.width
+        if (!animate || startWidth <= 0) {
+            miniTextAnimator?.removeAllListeners()
+            miniTextAnimator?.cancel()
+            view.visibility = View.GONE
+            view.alpha = 1f
+            view.translationX = 0f
+            view.translationY = 0f
+            return
+        }
+        // Menyusut + memudar ke arah cover, seperti nama lagu hilang,
+        // supaya pil mengecil halus jadi bersih.
+        miniTextAnimator?.removeAllListeners()
+        miniTextAnimator?.cancel()
+        miniTextAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220L
+            interpolator = AccelerateInterpolator(1.1f)
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                view.layoutParams = view.layoutParams.apply {
+                    width = (startWidth * (1f - f)).roundToInt()
+                    if (this is LinearLayout.LayoutParams) {
+                        marginStart = (dp(7) * (1f - f)).roundToInt()
+                    }
+                }
+                view.alpha = 1f - f
+                view.requestLayout()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    view.visibility = View.GONE
+                    view.alpha = 1f
+                    view.translationX = 0f
+                    view.translationY = 0f
+                }
+            })
+            start()
+        }
+    }
+
+    /**
+     * Jadwalkan pembaruan tepat di batas baris berikutnya (bukan
+     * polling per frame): satu callback Handler per baris. Dijadwal
+     * ulang dari render() (play/pause/seek/ganti lagu), sesudah nama
+     * lagu hilang, saat lirik selesai dimuat, dan sesudah tiap tick.
+     * Pause = tidak ada tick; baris terakhir tetap tampil dan
+     * render() saat play menjadwalkan lagi.
+     */
+    private fun scheduleLyricTick() {
+        mainHandler.removeCallbacks(lyricTickRunnable)
+        if (mode != IslandMode.MINI || !miniTitleDone || lyricsLines.isEmpty()) return
+        val activePlayer = player ?: return
+        if (!activePlayer.isPlaying) return
+        val position = activePlayer.currentPosition + lyricsOffsetMs
+        val index = LyricsUtils.findCurrentLineIndex(lyricsLines, position)
+        val next = lyricsLines.getOrNull(index + 1) ?: return
+        // findCurrentLineIndex memakai ambang 100ms: baris berikut
+        // menjadi aktif saat posisi melewati waktunya dikurangi 100ms.
+        val speed = activePlayer.playbackParameters.speed.takeIf { it > 0f } ?: 1f
+        val delay = ((next.time - 100L - position) / speed).toLong().coerceIn(50L, 60_000L)
+        mainHandler.postDelayed(lyricTickRunnable, delay)
+    }
+
+    /**
+     * Equalizer hanya beranimasi saat pil kecil tampil DAN lagu
+     * diputar. Pause = batang diam; mode lain / overlay dilepas /
+     * lockscreen = animator berhenti total (nol frame saat idle).
+     */
+    private fun updateEqualizer() {
+        equalizerView?.playing =
+            mode == IslandMode.MINI && player?.isPlaying == true && root != null
+    }
+
+    /**
+     * Sentuhan pil kecil: tap -> pil besar; swipe ke atas yang jelas
+     * -> bola. Pil kecil tidak di-drag (nempel atas-tengah seperti
+     * dynamic island referensi), jadi tidak ada reposisi di sini.
+     * Gerakan lain (swipe bawah/samping) tidak melakukan apa-apa.
+     */
+    private fun handleMiniTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                miniStartX = event.rawX
+                miniStartY = event.rawY
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val dx = (event.rawX - miniStartX).roundToInt()
+                val dy = (event.rawY - miniStartY).roundToInt()
+                val slop = ViewConfiguration.get(context).scaledTouchSlop
+                when {
+                    dy < -dp(48) && abs(dy) > abs(dx) * 1.2f -> goToBall()
+                    abs(dx) <= slop && abs(dy) <= slop -> goToPill()
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> return true
+        }
+        return true
     }
 
     private fun showBubble() {
         val shell = root ?: return
+        val transition = showingMode != IslandMode.BALL
+        showingMode = IslandMode.BALL
         animateOverlayChange()
+        setOutsideTouchWatch(false)
+        cancelMiniTextAnimations()
+        mainHandler.removeCallbacks(lyricTickRunnable)
         shell.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-        islandCard?.visibility = View.GONE
+        pillView?.visibility = View.GONE
+        miniView?.visibility = View.GONE
+        updateEqualizer()
         bubbleView?.let { existing ->
             existing.visibility = View.VISIBLE
+            if (transition) animateStateIn(existing)
+            // Jangan tarik bola kembali ke posisi tersimpan di tengah
+            // drag (render() bisa terpanggil dari event player).
+            if (bubbleDragging) return
             params?.let { window ->
                 window.gravity = Gravity.TOP or Gravity.START
                 val savedX = islandPrefs.getInt("bubble_x", -1)
                 val savedY = islandPrefs.getInt("bubble_y", -1)
                 val area = PagaskaIslandGeometry.read(context, windowManager, root)
-                // Batas atas bubble = batas atas kartu: di bawah status bar /
+                // Batas atas bola = batas atas pil: di bawah status bar /
                 // cutout + dp(12). Dulu dp(24) tetap, jadi di HP bercutout
                 // bubble bisa naik menimpa status bar.
                 val topOffset = area.topClearancePx(dp(12))
@@ -533,17 +1503,18 @@ internal class PagaskaIslandController(
                 context.imageLoader.enqueue(ImageRequest.Builder(context).data(url).target(art).build())
             }
             addView(art, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
-            setOnClickListener { restoreIsland() }
+            setOnClickListener { goToMini() }
             setOnTouchListener { _, event -> handleBubbleDrag(event) }
         }
         bubbleView = bubble
         shell.addView(bubble, FrameLayout.LayoutParams(dp(56), dp(56)))
+        if (transition) animateStateIn(bubble)
         val savedX = islandPrefs.getInt("bubble_x", -1)
         val savedY = islandPrefs.getInt("bubble_y", -1)
         params?.let { window ->
             window.gravity = Gravity.TOP or Gravity.START
             val area = PagaskaIslandGeometry.read(context, windowManager, root)
-            // Batas atas bubble = batas atas kartu (lihat atas).
+            // Batas atas bola = batas atas pil (lihat atas).
             val topOffset = area.topClearancePx(dp(12))
             window.x = (if (savedX >= 0) savedX else (area.widthPx - dp(70)).coerceAtLeast(0))
                 .coerceIn(0, (area.widthPx - dp(56)).coerceAtLeast(0))
@@ -592,7 +1563,7 @@ internal class PagaskaIslandController(
                         window.x = targetX.coerceIn(0, maxX)
                         // Snap akhir drag dulu memakai batas bawah 0, jadi
                         // bubble bisa berakhir menempel status bar; samakan
-                        // dengan batas atas kartu/bubble di atas.
+                        // dengan batas atas pil/bola di atas.
                         window.y = window.y.coerceIn(topOffset, maxY)
                         root?.let { shell -> runCatching { windowManager.updateViewLayout(shell, window) } }
                         islandPrefs.edit()
@@ -601,7 +1572,7 @@ internal class PagaskaIslandController(
                             .apply()
                     }
                 } else if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    restoreIsland()
+                    goToMini()
                 }
                 bubbleDragging = false
                 return true
@@ -610,37 +1581,103 @@ internal class PagaskaIslandController(
         return true
     }
 
-    private fun setExpanded(value: Boolean) {
-        if (expanded == value) return
-        expanded = value
-        updateExpandedState()
-    }
-
-    private fun updateExpandedState() {
-        val panel = expandedPanel ?: return
-        root?.let { container ->
-            if (android.os.Build.VERSION.SDK_INT >= 19) {
-                TransitionManager.beginDelayedTransition(
-                    container,
-                    AutoTransition().apply { duration = 190L },
-                )
+    /**
+     * Drag pil besar — pola yang sama dengan [handleBubbleDrag]:
+     * touch slop membedakan drag dari tap, batas area yang sama
+     * (atas = topClearancePx, di bawah status bar/cutout + dp(12)),
+     * posisi tersimpan ke island_x/island_y saat drag selesai.
+     * Bedanya dengan bola: pil tidak snap ke tepi kiri/kanan saat
+     * dilepas (tetap di tempat dijatuhkan). Swipe ke atas yang jelas
+     * (perpindahan vertikal melewati ambang dan dominan vertikal)
+     * collapse satu tingkat jadi pil kecil alih-alih memindah pil —
+     * konsekuensinya, menyeret pil jauh ke atas untuk reposisi akan
+     * collapse; reposisi ke atas dilakukan dengan drag pendek
+     * bertahap. Tap tanpa drag pada pil tidak melakukan apa-apa
+     * (collapse lewat tombol Bubble ke bola, swipe atas / tap di
+     * luar ke pil kecil).
+     * Lebar/tinggi yang dipakai adalah window (shell) karena params.x/y
+     * mengatur posisi window, bukan pil di dalamnya.
+     */
+    private fun handlePillDrag(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val window = params ?: return true
+                // render()/updateWindowPosition() selalu memasang gravity
+                // TOP|START sebelum kartu bisa disentuh; normalisasi ini
+                // hanya jaga-jaga bila gravity masih CENTER_HORIZONTAL
+                // (params.x saat itu berarti offset dari tengah, bukan kiri).
+                if (window.gravity != (Gravity.TOP or Gravity.START)) {
+                    val area = PagaskaIslandGeometry.read(context, windowManager, root)
+                    val viewWidth = root?.width?.takeIf { it > 0 } ?: dp(262)
+                    window.gravity = Gravity.TOP or Gravity.START
+                    window.x = ((area.widthPx - viewWidth) / 2).coerceAtLeast(0)
+                    window.y = area.topClearancePx(dp(12))
+                }
+                pillStartX = event.rawX
+                pillStartY = event.rawY
+                pillStartLeft = window.x
+                pillStartTop = window.y
+                pillDragging = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = (event.rawX - pillStartX).roundToInt()
+                val dy = (event.rawY - pillStartY).roundToInt()
+                val slop = ViewConfiguration.get(context).scaledTouchSlop
+                if (!pillDragging && (abs(dx) > slop || abs(dy) > slop)) pillDragging = true
+                if (pillDragging) {
+                    val window = params ?: return true
+                    val area = PagaskaIslandGeometry.read(context, windowManager, root)
+                    val viewWidth = root?.width?.takeIf { it > 0 } ?: dp(262)
+                    val viewHeight = root?.height?.takeIf { it > 0 } ?: dp(144)
+                    val topOffset = area.topClearancePx(dp(12))
+                    window.x = (pillStartLeft + dx)
+                        .coerceIn(0, (area.widthPx - viewWidth).coerceAtLeast(0))
+                    window.y = (pillStartTop + dy)
+                        .coerceIn(topOffset, (area.heightPx - viewHeight).coerceAtLeast(topOffset))
+                    root?.let { shell -> runCatching { windowManager.updateViewLayout(shell, window) } }
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (pillDragging) {
+                    val dx = (event.rawX - pillStartX).roundToInt()
+                    val dy = (event.rawY - pillStartY).roundToInt()
+                    if (event.actionMasked == MotionEvent.ACTION_UP &&
+                        dy < -dp(48) && abs(dy) > abs(dx) * 1.2f
+                    ) {
+                        // Swipe ke atas: collapse satu tingkat jadi pil
+                        // kecil, posisi pil besar tidak disimpan.
+                        goToMini()
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        // Simpan hanya saat drag selesai (bukan tiap MOVE,
+                        // seperti bubble) — dan hanya di ACTION_UP, bukan
+                        // ACTION_CANCEL (drag dibatalkan sistem = jangan
+                        // simpan posisi setengah jalan).
+                        val window = params
+                        if (window != null) {
+                            val area = PagaskaIslandGeometry.read(context, windowManager, root)
+                            val viewWidth = root?.width?.takeIf { it > 0 } ?: dp(262)
+                            val viewHeight = root?.height?.takeIf { it > 0 } ?: dp(144)
+                            val topOffset = area.topClearancePx(dp(12))
+                            window.x = window.x.coerceIn(0, (area.widthPx - viewWidth).coerceAtLeast(0))
+                            window.y = window.y.coerceIn(topOffset, (area.heightPx - viewHeight).coerceAtLeast(topOffset))
+                            root?.let { shell -> runCatching { windowManager.updateViewLayout(shell, window) } }
+                            islandPrefs.edit()
+                                .putInt("island_x", window.x)
+                                .putInt("island_y", window.y)
+                                .apply()
+                        }
+                    }
+                }
+                // Tap tanpa drag pada pil besar: tidak ada aksi (lihat
+                // doc di atas); collapse lewat tombol Bubble ke bola,
+                // swipe atas / tap di luar ke pil kecil.
+                pillDragging = false
+                return true
             }
         }
-        panel.visibility = if (expanded) View.VISIBLE else View.GONE
-        previousButton?.visibility = if (expanded) View.VISIBLE else View.GONE
-        nextButton?.visibility = if (expanded) View.VISIBLE else View.GONE
-        coverView?.let {
-            val size = if (expanded) dp(42) else dp(34)
-            it.layoutParams = it.layoutParams.apply {
-                width = size
-                height = size
-            }
-        }
-        root?.let { view ->
-            view.post {
-                params?.let { runCatching { windowManager.updateViewLayout(view, it) } }
-            }
-        }
+        return true
     }
 
     private fun updateProgress() {
@@ -810,13 +1847,23 @@ internal class PagaskaIslandController(
     private fun updateWindowPosition() {
         val view = root ?: return
         val window = params ?: return
-        if (minimized) return
+        // Hanya pil besar yang posisinya diatur di sini; bola diatur
+        // showBubble(), pil kecil diatur positionMiniPill().
+        if (mode != IslandMode.PILL) return
+        // Jangan tarik pil kembali ke posisi tersimpan saat drag sedang
+        // berjalan: render() bisa terpanggil dari event player di tengah
+        // drag, dan updateWindowPosition() di bawah akan menimpa posisi
+        // drag dengan posisi tersimpan lama. Handler drag sendiri yang
+        // mengatur posisi selama drag; posisi baru disimpan saat dilepas.
+        if (pillDragging) return
         if (islandPrefs.contains("island_x") && islandPrefs.contains("island_y")) {
             val area = PagaskaIslandGeometry.read(context, windowManager, view)
-            val viewWidth = view.width.takeIf { it > 0 } ?: dp(220)
-            val viewHeight = view.height.takeIf { it > 0 } ?: dp(72)
-            // Cabang ini tidak pernah terisi (tidak ada penulis island_x /
-            // island_y di repo), tapi bila suatu saat terisi, posisi Y
+            val viewWidth = view.width.takeIf { it > 0 } ?: dp(262)
+            val viewHeight = view.height.takeIf { it > 0 } ?: dp(144)
+            // Cabang ini dulunya mati (tidak ada penulis island_x /
+            // island_y di repo); sejak pil bisa di-drag, handlePillDrag
+            // menulis kedua kunci itu saat drag selesai, jadi posisi
+            // tersimpan dipakai tiap pil muncul kembali. Posisi Y
             // tersimpan pun tidak boleh naik melewati batas atas yang sama.
             val topOffset = area.topClearancePx(dp(12))
             window.gravity = Gravity.TOP or Gravity.START
@@ -828,7 +1875,7 @@ internal class PagaskaIslandController(
             return
         }
         val area = PagaskaIslandGeometry.read(context, windowManager, view)
-        val viewWidth = view.width.takeIf { it > 0 } ?: dp(220)
+        val viewWidth = view.width.takeIf { it > 0 } ?: dp(262)
         window.gravity = Gravity.TOP or Gravity.START
         window.x = when (position) {
             "TOP_LEFT" -> dp(12)
@@ -837,8 +1884,8 @@ internal class PagaskaIslandController(
                 .coerceIn(0, (area.widthPx - viewWidth).coerceAtLeast(0))
         }
         // Akar bug: topCutout.top selalu 0 (rect punch-hole mulai dari tepi
-        // atas layar), jadi kartu menempel tepi atas dan menimpa status bar.
-        // Turunkan kartu sampai di bawah status bar DAN di bawah cutout,
+        // atas layar), jadi pil menempel tepi atas dan menimpa status bar.
+        // Turunkan pil sampai di bawah status bar DAN di bawah cutout,
         // ditambah margin dp(12) agar konsisten dengan margin X di atas.
         window.y = area.topClearancePx(dp(12))
         runCatching { windowManager.updateViewLayout(view, window) }
@@ -849,9 +1896,23 @@ internal class PagaskaIslandController(
         root = null
         params = null
         mainHandler.removeCallbacks(progressUpdater)
-        expanded = false
+        mainHandler.removeCallbacks(lyricTickRunnable)
+        // Equalizer dan animasi nama/lirik berhenti total saat Island
+        // tersembunyi (termasuk lockscreen): nol frame saat idle.
+        // Baris lirik yang sudah dimuat dipertahankan supaya Island
+        // langsung benar saat kembali dari lockscreen.
+        cancelMiniTextAnimations()
+        equalizerView?.playing = false
         userSeeking = false
-        islandCard = null
+        showingMode = null
+        miniTitleDone = false
+        currentLyricIndex = -2
+        pillView = null
+        miniView = null
+        miniCoverView = null
+        miniTitleView = null
+        miniLyricView = null
+        equalizerView = null
         bubbleView = null
         bubbleCoverView = null
         minimizeButton = null
@@ -864,7 +1925,6 @@ internal class PagaskaIslandController(
         progressView = null
         elapsedView = null
         durationView = null
-        expandedPanel = null
         previousButton = null
         nextButton = null
         runCatching { windowManager.removeViewImmediate(view) }
@@ -887,5 +1947,130 @@ internal class PagaskaIslandController(
         player = null
         removeOverlay()
         scope.cancel()
+    }
+
+    private companion object {
+        /**
+         * Berapa lama nama lagu pil kecil tampil setelah lagu
+         * mulai/ganti (atau masuk mode pil kecil) sebelum bergeser
+         * masuk ke cover dan hilang sampai lagu berikutnya; sesudah
+         * itu spotnya diisi baris lirik aktif.
+         * 0 atau negatif = nama tidak pernah ditampilkan (spot teks
+         * langsung untuk baris lirik aktif).
+         */
+        const val MINI_TITLE_VISIBLE_MS = 4_000L
+
+        /**
+         * true = nama lagu selalu tampil, tidak pernah bergeser
+         * hilang — konsekuensinya baris lirik (dan brand placeholder)
+         * tidak pernah tampil di pil kecil karena spot teks tidak
+         * pernah bebas.
+         */
+        const val MINI_TITLE_ALWAYS_VISIBLE = false
+
+        /**
+         * Berapa lama teks brand "Pagaska Music" tampil di spot teks
+         * pil kecil pada lagu tanpa lirik yang bisa dipakai, sebelum
+         * bergeser masuk ke cover dan hilang seperti nama lagu.
+         * Kemunculan pertama tepat sesudah nama lagu bergeser
+         * hilang. 0 atau negatif = brand tidak pernah ditampilkan.
+         */
+        const val BRAND_PLACEHOLDER_VISIBLE_MS = 3_000L
+
+        /**
+         * Jeda pil bersih antara dua kemunculan brand pada lagu
+         * tanpa lirik yang sama, supaya UI terasa hidup tapi tidak
+         * jadi noise. 0 atau negatif = brand hanya muncul sekali
+         * sesudah nama lagu, tidak diulangi.
+         */
+        const val BRAND_PLACEHOLDER_REPEAT_MS = 45_000L
+    }
+}
+
+/**
+ * Equalizer kecil untuk pil kecil: 4 batang vertikal beranimasi saat
+ * lagu diputar, diam (batang pendek) saat pause. Animator hanya
+ * berjalan saat [playing] true; controller mematikannya saat mode
+ * bukan pil kecil, overlay dilepas, atau lockscreen tampil — nol
+ * frame saat idle. View-based, tanpa dependensi baru.
+ */
+private class EqualizerView(
+    context: Context,
+    barColor: Int,
+) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = barColor
+        style = Paint.Style.FILL
+    }
+    private val density = context.resources.displayMetrics.density
+    private var animator: ValueAnimator? = null
+    private var phase = 0f
+
+    var playing: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) startBars() else stopBars()
+        }
+
+    private fun startBars() {
+        if (animator != null) return
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 900L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                phase = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun stopBars() {
+        animator?.cancel()
+        animator = null
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopBars()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val barWidth = 3f * density
+        val gap = 2f * density
+        val minHeight = 4f * density
+        val maxHeight = height.toFloat().coerceAtLeast(minHeight)
+        val totalWidth = BAR_COUNT * barWidth + (BAR_COUNT - 1) * gap
+        var x = (width - totalWidth) / 2f
+        for (i in 0 until BAR_COUNT) {
+            val fraction = if (playing) {
+                0.5f + 0.5f * sin(
+                    (phase * 2.0 * Math.PI * FREQUENCIES[i] + OFFSETS[i]).toFloat(),
+                )
+            } else {
+                0f
+            }
+            val barHeight = minHeight + (maxHeight - minHeight) * fraction
+            val top = (height - barHeight) / 2f
+            canvas.drawRoundRect(
+                RectF(x, top, x + barWidth, top + barHeight),
+                barWidth / 2f,
+                barWidth / 2f,
+                paint,
+            )
+            x += barWidth + gap
+        }
+    }
+
+    private companion object {
+        const val BAR_COUNT = 4
+        // Frekuensi bulat supaya loop animasi menyambung tanpa lompat.
+        val FREQUENCIES = floatArrayOf(1f, 2f, 3f, 2f)
+        val OFFSETS = floatArrayOf(0f, 1.3f, 2.6f, 4.0f)
     }
 }
