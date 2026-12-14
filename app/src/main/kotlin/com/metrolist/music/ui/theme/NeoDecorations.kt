@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -126,8 +128,8 @@ fun NeoZigzagAccent(modifier: Modifier = Modifier) {
             color = lineColor,
             style = Stroke(
                 width = 2.5f.dp.toPx(),
-                cap = Stroke.Cap.Round,
-                join = Stroke.Join.Round,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
             ),
         )
         val starRadius = min(size.width * 0.14f, size.height * 0.45f)
