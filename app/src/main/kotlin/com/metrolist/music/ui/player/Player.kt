@@ -30,7 +30,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +39,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -57,6 +57,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -181,8 +183,12 @@ import com.metrolist.music.ui.menu.PlayerMenu
 import com.metrolist.music.ui.screens.settings.DarkMode
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.NeoDiagonalStrip
 import com.metrolist.music.ui.theme.PlayerColorExtractor
 import com.metrolist.music.ui.theme.PlayerSliderColors
+import com.metrolist.music.ui.theme.neoButton
+import com.metrolist.music.ui.theme.neoClickable
+import com.metrolist.music.ui.theme.neoPanel
 import com.metrolist.music.ui.utils.ShowMediaInfo
 import com.metrolist.music.ui.utils.ShowOffsetDialog
 import com.metrolist.music.utils.dataStore
@@ -1195,11 +1201,11 @@ fun BottomSheetPlayer(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 if (useNewPlayerDesign) {
-                    val shareShape = RoundedCornerShape(NeoBrutalismMetrics.Corner)
-
-                    val favShape = RoundedCornerShape(NeoBrutalismMetrics.Corner)
-
-                    val middleShape = RoundedCornerShape(3.dp)
+                    // Satu interactionSource per tombol dipakai bersama oleh Button
+                    // M3 dan modifier neoButton supaya pressed state (shadow 2dp -> 1dp)
+                    // sinkron dengan jari (pola PlaybackError.kt).
+                    val shareInteractionSource = remember { MutableInteractionSource() }
+                    val favInteractionSource = remember { MutableInteractionSource() }
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1207,15 +1213,24 @@ fun BottomSheetPlayer(
                     ) {
                         AnimatedContent(targetState = showInlineLyrics, label = "ShareButton") { showLyrics ->
                             if (showLyrics) {
-                                FilledIconButton(
+                                Button(
                                     onClick = { isFullScreen = !isFullScreen },
-                                    shape = shareShape,
+                                    interactionSource = shareInteractionSource,
+                                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                     colors =
-                                        IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = textButtonColor,
+                                        ButtonDefaults.buttonColors(
+                                            containerColor = Color.Transparent,
                                             contentColor = iconButtonColor,
                                         ),
-                                    modifier = Modifier.size(42.dp),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier =
+                                        Modifier
+                                            .size(42.dp)
+                                            .neoButton(
+                                                surface = textButtonColor,
+                                                outline = iconButtonColor,
+                                                interactionSource = shareInteractionSource,
+                                            ),
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.fullscreen),
@@ -1224,7 +1239,7 @@ fun BottomSheetPlayer(
                                     )
                                 }
                             } else {
-                                FilledIconButton(
+                                Button(
                                     onClick = {
                                         val intent =
                                             Intent().apply {
@@ -1237,13 +1252,22 @@ fun BottomSheetPlayer(
                                             }
                                         context.startActivity(Intent.createChooser(intent, null))
                                     },
-                                    shape = shareShape,
+                                    interactionSource = shareInteractionSource,
+                                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                     colors =
-                                        IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = textButtonColor,
+                                        ButtonDefaults.buttonColors(
+                                            containerColor = Color.Transparent,
                                             contentColor = iconButtonColor,
                                         ),
-                                    modifier = Modifier.size(42.dp),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier =
+                                        Modifier
+                                            .size(42.dp)
+                                            .neoButton(
+                                                surface = textButtonColor,
+                                                outline = iconButtonColor,
+                                                interactionSource = shareInteractionSource,
+                                            ),
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.share),
@@ -1257,7 +1281,7 @@ fun BottomSheetPlayer(
                         AnimatedContent(targetState = showInlineLyrics, label = "LikeButton") { showLyrics ->
                             if (showLyrics) {
                                 val currentLyrics by playerConnection.currentLyrics.collectAsStateWithLifecycle(initialValue = null)
-                                FilledIconButton(
+                                Button(
                                     onClick = {
                                         menuState.show {
                                             com.metrolist.music.ui.menu.LyricsMenu(
@@ -1275,13 +1299,22 @@ fun BottomSheetPlayer(
                                             )
                                         }
                                     },
-                                    shape = favShape,
+                                    interactionSource = favInteractionSource,
+                                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                     colors =
-                                        IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = textButtonColor,
+                                        ButtonDefaults.buttonColors(
+                                            containerColor = Color.Transparent,
                                             contentColor = iconButtonColor,
                                         ),
-                                    modifier = Modifier.size(42.dp),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier =
+                                        Modifier
+                                            .size(42.dp)
+                                            .neoButton(
+                                                surface = textButtonColor,
+                                                outline = iconButtonColor,
+                                                interactionSource = favInteractionSource,
+                                            ),
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.more_horiz),
@@ -1293,15 +1326,24 @@ fun BottomSheetPlayer(
                                 // For episodes, show saved state (inLibrary); for songs, show liked state
                                 val isEpisode = currentSong?.song?.isEpisode == true
                                 val isFavorite = if (isEpisode) currentSong?.song?.inLibrary != null else currentSong?.song?.liked == true
-                                FilledIconButton(
+                                Button(
                                     onClick = playerConnection::toggleLike,
-                                    shape = favShape,
+                                    interactionSource = favInteractionSource,
+                                    shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                     colors =
-                                        IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = textButtonColor,
+                                        ButtonDefaults.buttonColors(
+                                            containerColor = Color.Transparent,
                                             contentColor = iconButtonColor,
                                         ),
-                                    modifier = Modifier.size(42.dp),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier =
+                                        Modifier
+                                            .size(42.dp)
+                                            .neoButton(
+                                                surface = textButtonColor,
+                                                outline = iconButtonColor,
+                                                interactionSource = favInteractionSource,
+                                            ),
                                 ) {
                                     Icon(
                                         painter =
@@ -1320,16 +1362,27 @@ fun BottomSheetPlayer(
                         }
                     }
                 } else {
+                    // Satu interactionSource per tombol dipakai bersama oleh neoPanel
+                    // dan neoClickable supaya pressed state (shadow 4dp -> 1dp)
+                    // sinkron dengan jari (pola PlaybackError.kt).
+                    val oldShareInteractionSource = remember { MutableInteractionSource() }
+                    val oldLikeInteractionSource = remember { MutableInteractionSource() }
+
                     AnimatedContent(targetState = showInlineLyrics, label = "ShareButton") { showLyrics ->
                         if (showLyrics) {
                             Box(
                                 modifier =
                                     Modifier
                                         .size(40.dp)
-                                        .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                                        .background(textButtonColor)
-                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                                        .clickable { isFullScreen = !isFullScreen },
+                                        .neoPanel(
+                                            surface = textButtonColor,
+                                            outline = iconButtonColor,
+                                            interactionSource = oldShareInteractionSource,
+                                        )
+                                        .neoClickable(
+                                            interactionSource = oldShareInteractionSource,
+                                            onClick = { isFullScreen = !isFullScreen },
+                                        ),
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.fullscreen),
@@ -1346,21 +1399,26 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .size(40.dp)
-                                        .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                                        .background(textButtonColor)
-                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                                        .clickable {
-                                            val intent =
-                                                Intent().apply {
-                                                    action = Intent.ACTION_SEND
-                                                    type = "text/plain"
-                                                    putExtra(
-                                                        Intent.EXTRA_TEXT,
-                                                        "https://music.pagaska.my.id/song/${mediaMetadata.id}",
-                                                    )
-                                                }
-                                            context.startActivity(Intent.createChooser(intent, null))
-                                        },
+                                        .neoPanel(
+                                            surface = textButtonColor,
+                                            outline = iconButtonColor,
+                                            interactionSource = oldShareInteractionSource,
+                                        )
+                                        .neoClickable(
+                                            interactionSource = oldShareInteractionSource,
+                                            onClick = {
+                                                val intent =
+                                                    Intent().apply {
+                                                        action = Intent.ACTION_SEND
+                                                        type = "text/plain"
+                                                        putExtra(
+                                                            Intent.EXTRA_TEXT,
+                                                            "https://music.pagaska.my.id/song/${mediaMetadata.id}",
+                                                        )
+                                                    }
+                                                context.startActivity(Intent.createChooser(intent, null))
+                                            },
+                                        ),
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.share),
@@ -1384,26 +1442,31 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .size(40.dp)
-                                        .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                                        .background(textButtonColor)
-                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                                        .clickable {
-                                            menuState.show {
-                                                com.metrolist.music.ui.menu.LyricsMenu(
-                                                    lyricsProvider = { currentLyrics },
-                                                    songProvider = { currentSong?.song },
-                                                    mediaMetadataProvider = { mediaMetadata },
-                                                    onDismiss = menuState::dismiss,
-                                                    onShowOffsetDialog = {
-                                                        bottomSheetPageState.show {
-                                                            ShowOffsetDialog(
-                                                                songProvider = { currentSong?.song },
-                                                            )
-                                                        }
-                                                    },
-                                                )
-                                            }
-                                        },
+                                        .neoPanel(
+                                            surface = textButtonColor,
+                                            outline = iconButtonColor,
+                                            interactionSource = oldLikeInteractionSource,
+                                        )
+                                        .neoClickable(
+                                            interactionSource = oldLikeInteractionSource,
+                                            onClick = {
+                                                menuState.show {
+                                                    com.metrolist.music.ui.menu.LyricsMenu(
+                                                        lyricsProvider = { currentLyrics },
+                                                        songProvider = { currentSong?.song },
+                                                        mediaMetadataProvider = { mediaMetadata },
+                                                        onDismiss = menuState::dismiss,
+                                                        onShowOffsetDialog = {
+                                                            bottomSheetPageState.show {
+                                                                ShowOffsetDialog(
+                                                                    songProvider = { currentSong?.song },
+                                                                )
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                            },
+                                        ),
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.more_horiz),
@@ -1648,21 +1711,28 @@ fun BottomSheetPlayer(
                                 label = "nextButtonWeight",
                             )
 
-                            FilledIconButton(
+                            Button(
                                 onClick = playerConnection::seekToPrevious,
                                 enabled = canSkipPrevious && !isListenTogetherGuest,
-                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 interactionSource = backInteractionSource,
+                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 colors =
-                                    IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = sideButtonContainerColor,
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = Color.Transparent,
                                         contentColor = sideButtonContentColor,
                                     ),
+                                contentPadding = PaddingValues(0.dp),
                                 modifier =
                                     Modifier
                                         .height(68.dp)
                                         .weight(backButtonWeight)
-                                        .border(NeoBrutalismMetrics.Border, sideButtonContentColor, RoundedCornerShape(NeoBrutalismMetrics.Corner)),
+                                        .neoPanel(
+                                            surface = sideButtonContainerColor,
+                                            outline = sideButtonContentColor,
+                                            shadowOffset = NeoBrutalismMetrics.ShadowOffset,
+                                            interactionSource = backInteractionSource,
+                                            enabled = canSkipPrevious && !isListenTogetherGuest,
+                                        ),
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.skip_previous),
@@ -1673,11 +1743,11 @@ fun BottomSheetPlayer(
 
                             Spacer(modifier = Modifier.width(8.dp))
 
-                            FilledIconButton(
+                            Button(
                                 onClick = {
                                     if (isListenTogetherGuest) {
                                         playerConnection.toggleMute()
-                                        return@FilledIconButton
+                                        return@Button
                                     }
                                     if (isCasting) {
                                         if (castIsPlaying) {
@@ -1692,19 +1762,25 @@ fun BottomSheetPlayer(
                                         playerConnection.togglePlayPause()
                                     }
                                 },
-                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 interactionSource = playPauseInteractionSource,
+                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 colors =
-                                    IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = textButtonColor,
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = Color.Transparent,
                                         contentColor = iconButtonColor,
                                     ),
+                                contentPadding = PaddingValues(0.dp),
                                 modifier =
                                     Modifier
                                         .height(68.dp)
                                         .weight(playPauseWeight)
                                         .focusRequester(focusRequester)
-                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner)),
+                                        .neoPanel(
+                                            surface = textButtonColor,
+                                            outline = iconButtonColor,
+                                            shadowOffset = NeoBrutalismMetrics.ShadowOffset,
+                                            interactionSource = playPauseInteractionSource,
+                                        ),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1742,21 +1818,28 @@ fun BottomSheetPlayer(
 
                             Spacer(modifier = Modifier.width(8.dp))
 
-                            FilledIconButton(
+                            Button(
                                 onClick = playerConnection::seekToNext,
                                 enabled = canSkipNext && !isListenTogetherGuest,
-                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 interactionSource = nextInteractionSource,
+                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                                 colors =
-                                    IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = sideButtonContainerColor,
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = Color.Transparent,
                                         contentColor = sideButtonContentColor,
                                     ),
+                                contentPadding = PaddingValues(0.dp),
                                 modifier =
                                     Modifier
                                         .height(68.dp)
                                         .weight(nextButtonWeight)
-                                        .border(NeoBrutalismMetrics.Border, sideButtonContentColor, RoundedCornerShape(NeoBrutalismMetrics.Corner)),
+                                        .neoPanel(
+                                            surface = sideButtonContainerColor,
+                                            outline = sideButtonContentColor,
+                                            shadowOffset = NeoBrutalismMetrics.ShadowOffset,
+                                            interactionSource = nextInteractionSource,
+                                            enabled = canSkipNext && !isListenTogetherGuest,
+                                        ),
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.skip_next),
@@ -1766,6 +1849,11 @@ fun BottomSheetPlayer(
                             }
                         }
                     } else {
+                        // Satu interactionSource dipakai bersama neoPanel dan
+                        // neoClickable supaya pressed state (shadow 4dp -> 1dp)
+                        // sinkron dengan jari (pola PlaybackError.kt).
+                        val oldPlayInteractionSource = remember { MutableInteractionSource() }
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier =
@@ -1817,27 +1905,32 @@ fun BottomSheetPlayer(
                                 modifier =
                                     Modifier
                                         .size(72.dp)
-                                        .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                                        .background(textButtonColor)
-                                        .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                                        .clickable {
-                                            if (isListenTogetherGuest) {
-                                                playerConnection.toggleMute()
-                                                return@clickable
-                                            }
-                                            if (isCasting) {
-                                                if (castIsPlaying) {
-                                                    castHandler?.pause()
-                                                } else {
-                                                    castHandler?.play()
+                                        .neoPanel(
+                                            surface = textButtonColor,
+                                            outline = iconButtonColor,
+                                            interactionSource = oldPlayInteractionSource,
+                                        )
+                                        .neoClickable(
+                                            interactionSource = oldPlayInteractionSource,
+                                            onClick = {
+                                                if (isListenTogetherGuest) {
+                                                    playerConnection.toggleMute()
+                                                    return@neoClickable
                                                 }
-                                            } else if (playbackState == STATE_ENDED) {
-                                                playerConnection.player.seekTo(0, 0)
-                                                playerConnection.player.playWhenReady = true
-                                            } else {
-                                                playerConnection.player.togglePlayPause()
-                                            }
-                                        }
+                                                if (isCasting) {
+                                                    if (castIsPlaying) {
+                                                        castHandler?.pause()
+                                                    } else {
+                                                        castHandler?.play()
+                                                    }
+                                                } else if (playbackState == STATE_ENDED) {
+                                                    playerConnection.player.seekTo(0, 0)
+                                                    playerConnection.player.playWhenReady = true
+                                                } else {
+                                                    playerConnection.player.togglePlayPause()
+                                                }
+                                            },
+                                        )
                                         .focusRequester(focusRequester),
                             ) {
                                 Image(
@@ -1899,6 +1992,17 @@ fun BottomSheetPlayer(
                     }
                 }
             }
+
+            // Strip diagonal dekoratif di tepi bawah blok kontrol, di antara
+            // tombol transport dan antrean — tidak menutupi teks/tombol.
+            // NeoDiagonalStrip menggambar sendiri dan nonaktif di pure-black.
+            Spacer(Modifier.height(16.dp))
+            NeoDiagonalStrip(
+                Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .padding(horizontal = PlayerHorizontalPadding),
+            )
         }
 
         when (LocalConfiguration.current.orientation) {
@@ -2211,29 +2315,39 @@ fun MoreActionsButton(
     val menuState = LocalMenuState.current
     val bottomSheetPageState = LocalBottomSheetPageState.current
 
+    // Satu interactionSource dipakai bersama neoPanel dan neoClickable
+    // supaya pressed state (shadow 4dp -> 1dp) sinkron dengan jari
+    // (pola PlaybackError.kt).
+    val interactionSource = remember { MutableInteractionSource() }
+
     Box(
         modifier =
             Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                .background(textButtonColor)
-                .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                .clickable {
-                    menuState.show {
-                        PlayerMenu(
-                            mediaMetadata = mediaMetadata,
-                            playerBottomSheetState = state,
-                            onShowDetailsDialog = {
-                                mediaMetadata.id.let {
-                                    bottomSheetPageState.show {
-                                        ShowMediaInfo(it)
+                .neoPanel(
+                    surface = textButtonColor,
+                    outline = iconButtonColor,
+                    interactionSource = interactionSource,
+                )
+                .neoClickable(
+                    interactionSource = interactionSource,
+                    onClick = {
+                        menuState.show {
+                            PlayerMenu(
+                                mediaMetadata = mediaMetadata,
+                                playerBottomSheetState = state,
+                                onShowDetailsDialog = {
+                                    mediaMetadata.id.let {
+                                        bottomSheetPageState.show {
+                                            ShowMediaInfo(it)
+                                        }
                                     }
-                                }
-                            },
-                            onDismiss = menuState::dismiss,
-                        )
-                    }
-                },
+                                },
+                                onDismiss = menuState::dismiss,
+                            )
+                        }
+                    },
+                ),
     ) {
         Image(
             painter = painterResource(R.drawable.more_horiz),
@@ -2254,30 +2368,40 @@ private fun PlayerMoreMenuButton(
     val menuState = LocalMenuState.current
     val bottomSheetPageState = LocalBottomSheetPageState.current
 
+    // Satu interactionSource dipakai bersama neoPanel dan neoClickable
+    // supaya pressed state (shadow 4dp -> 1dp) sinkron dengan jari
+    // (pola PlaybackError.kt).
+    val interactionSource = remember { MutableInteractionSource() }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier =
             Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                .background(textButtonColor)
-                .border(NeoBrutalismMetrics.Border, iconButtonColor, RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                .clickable {
-                    menuState.show {
-                        PlayerMenu(
-                            mediaMetadata = mediaMetadata,
-                            playerBottomSheetState = state,
-                            onShowDetailsDialog = {
-                                mediaMetadata.id.let {
-                                    bottomSheetPageState.show {
-                                        ShowMediaInfo(it)
+                .neoPanel(
+                    surface = textButtonColor,
+                    outline = iconButtonColor,
+                    interactionSource = interactionSource,
+                )
+                .neoClickable(
+                    interactionSource = interactionSource,
+                    onClick = {
+                        menuState.show {
+                            PlayerMenu(
+                                mediaMetadata = mediaMetadata,
+                                playerBottomSheetState = state,
+                                onShowDetailsDialog = {
+                                    mediaMetadata.id.let {
+                                        bottomSheetPageState.show {
+                                            ShowMediaInfo(it)
+                                        }
                                     }
-                                }
-                            },
-                            onDismiss = menuState::dismiss,
-                        )
-                    }
-                },
+                                },
+                                onDismiss = menuState::dismiss,
+                            )
+                        }
+                    },
+                ),
     ) {
         Image(
             painter = painterResource(R.drawable.more_horiz),

@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.metrolist.music.ui.theme.NeoZigzagAccent
 
 @Composable
 fun EmptyPlaceholder(
@@ -48,5 +49,13 @@ fun EmptyPlaceholder(
             text = text,
             style = MaterialTheme.typography.bodyLarge,
         )
+
+        Spacer(Modifier.height(16.dp))
+
+        // Zigzag scribble: abstract Neo Brutalism accent for empty states.
+        // It sits below the text in the free space, so it never covers
+        // anything. Shared by every screen that uses EmptyPlaceholder
+        // (library lists, search-no-results, …).
+        NeoZigzagAccent(modifier = Modifier.size(96.dp, 20.dp))
     }
 }

@@ -27,9 +27,12 @@ import com.metrolist.kugou.KuGou
 import com.metrolist.lastfm.LastFM
 import com.metrolist.music.BuildConfig
 import com.metrolist.music.constants.*
+import com.metrolist.music.db.MusicDatabase
+import com.metrolist.music.db.entities.LyricsEntity
 import com.metrolist.music.di.ApplicationScope
 import com.metrolist.music.extensions.toEnum
 import com.metrolist.music.extensions.toInetSocketAddress
+import com.metrolist.music.lyrics.KuGouLyricsProvider
 import com.metrolist.music.utils.CrashHandler
 import com.metrolist.music.utils.SongCacheConfig
 import com.metrolist.music.utils.YTPlayerUtils
@@ -64,6 +67,9 @@ class App :
     @Inject
     @ApplicationScope
     lateinit var applicationScope: CoroutineScope
+
+    @Inject
+    lateinit var database: MusicDatabase
 
     override fun onCreate() {
         super.onCreate()
@@ -121,6 +127,49 @@ class App :
             }
 
             observeSettingsChanges()
+        }
+
+        // One-time invalidation of stale pre-PR #27 Kugou lyrics rows (see
+        // invalidateStaleLyricsCache). Separate launch: independent of the
+        // settings flow, background thread, fail-open.
+        applicationScope.launch(Dispatchers.IO) {
+            invalidateStaleLyricsCache()
+        }
+    }
+
+    /**
+     * One-time invalidation of stale lyrics rows (opsi A, audit 12 Des 2026).
+     *
+     * PR #27 fixed the Kugou fetch path, but rows written before it are
+     * served from the Room `lyrics` table forever, because every auto-fetch
+     * only runs when no row exists yet. On the first launch where the
+     * [LyricsCacheInvalidationV1Key] flag is unset, delete the rows that can
+     * be stale — Kugou rows plus LYRICS_NOT_FOUND poison rows — then set the
+     * flag so this never runs again. Rows from other providers are kept.
+     *
+     * Fail-open by design: any failure is logged and the flag stays unset
+     * (retry on next launch); app startup is never blocked or crashed by
+     * this. No schema change, no user-visible strings.
+     */
+    private suspend fun invalidateStaleLyricsCache() {
+        try {
+            if (dataStore.data.map { it[LyricsCacheInvalidationV1Key] ?: false }.first()) {
+                return
+            }
+            val deleted =
+                withContext(Dispatchers.IO) {
+                    database.deleteStaleLyrics(
+                        kugouProvider = KuGouLyricsProvider.name,
+                        notFound = LyricsEntity.LYRICS_NOT_FOUND,
+                    )
+                }
+            Timber.tag("LyricsInvalidation").i("Deleted $deleted stale lyrics rows (Kugou / not-found)")
+            safeDataStoreEdit { settings ->
+                settings[LyricsCacheInvalidationV1Key] = true
+            }
+        } catch (e: Exception) {
+            Timber.tag("LyricsInvalidation").w(e, "Stale lyrics invalidation failed; will retry on next launch")
+            reportException(e)
         }
     }
 

@@ -99,8 +99,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -1020,10 +1022,24 @@ class MainActivity : ComponentActivity() {
                                 Row {
                                     TopAppBar(
                                         title = {
-                                            Text(
-                                                text = currentTitleRes?.let { stringResource(it) } ?: "",
-                                                style = MaterialTheme.typography.titleLarge,
-                                            )
+                                            // BBH Bartle is a very wide display font: "BERANDA"
+                                            // at 22.sp needs ~150.dp, but four top-bar actions
+                                            // (history, stats, listen-together, account) leave
+                                            // only ~144.dp for the title at 360.dp wide, so it
+                                            // wrapped mid-word ("BERAN / DA"). Shrink the title
+                                            // when its slot is narrow and never let it wrap;
+                                            // at ~300.dp split-screen widths even 18.sp may not
+                                            // fit, in which case it ellipsizes instead of wrapping.
+                                            BoxWithConstraints {
+                                                val titleSize = if (maxWidth < 170.dp) 18.sp else 22.sp
+                                                Text(
+                                                    text = currentTitleRes?.let { stringResource(it) } ?: "",
+                                                    style = MaterialTheme.typography.titleLarge.copy(fontSize = titleSize),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         },
                                         actions = {
                                             if (showHistoryButton) {

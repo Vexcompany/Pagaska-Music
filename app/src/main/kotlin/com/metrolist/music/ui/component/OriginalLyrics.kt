@@ -62,6 +62,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -100,6 +101,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -474,6 +476,13 @@ fun OriginalLyrics(
     var shareDialogData by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
     var showColorPickerDialog by remember { mutableStateOf(false) }
+    // Indices into `lines` the share-image dialog was opened with (from selection mode).
+    // The line picker uses them as its initial selection when they form 1-3 contiguous
+    // lines, and falls back to the currently playing line otherwise.
+    var sharePreselectedLineIndices by remember { mutableStateOf<List<Int>?>(null) }
+    // Cover art URL for which the artwork-dominant background default was already applied,
+    // so reopening the dialog for the same song keeps the user's manual color choice.
+    var shareArtworkDefaultAppliedFor by remember { mutableStateOf<String?>(null) }
     var previewBackgroundColor by remember { mutableStateOf(Color(0xFF242424)) }
     var previewTextColor by remember { mutableStateOf(Color.White) }
     var previewSecondaryTextColor by remember { mutableStateOf(Color.White.copy(alpha = 0.7f)) }
@@ -1783,6 +1792,9 @@ fun OriginalLyrics(
                                             mediaMetadata?.title ?: "",
                                             mediaMetadata?.artists?.joinToString { it.name } ?: "",
                                         )
+                                    // Hand the raw line indices to the share-image dialog so its
+                                    // line picker can start from this selection when valid.
+                                    sharePreselectedLineIndices = selectedIndices.toList()
                                     showShareDialog = true
                                 }
                                 isSelectionModeActive = false
@@ -1936,6 +1948,84 @@ fun OriginalLyrics(
             val (lyricsText, songTitle, artists) = shareDialogData!!
             val coverUrl = mediaMetadata?.thumbnailUrl
             val paletteColors = remember { mutableStateListOf<Color>() }
+            var artworkDominantColor by remember { mutableStateOf<Color?>(null) }
+            val imageSavedStr = stringResource(R.string.image_saved)
+
+            // Applies a background color and re-derives the text colors from its luminance,
+            // so the card stays readable. Manual text-color picks below remain possible,
+            // but picking another background always recomputes them.
+            fun applyBackgroundColor(color: Color) {
+                previewBackgroundColor = color
+                val (main, secondary) = shareCardContentColors(color)
+                previewTextColor = main
+                previewSecondaryTextColor = secondary
+            }
+
+            // Lines the picker can offer: the HEAD placeholder entry of synced lyrics is
+            // not a real line, so it is dropped and every other index shifts by one.
+            val hasHeadEntry = lines.firstOrNull() === LyricsEntry.HEAD_LYRICS_ENTRY
+            val selectableLines = if (hasHeadEntry) lines.drop(1) else lines
+
+            // Initial picker selection: the selection-mode pre-selection when it is 1-3
+            // contiguous lines, otherwise the line currently being sung (clamped; -1 and
+            // the HEAD entry both map to the first line).
+            val initialShareSelection: IntRange? =
+                if (selectableLines.isEmpty()) {
+                    null
+                } else {
+                    val toSelectableIndex: (Int) -> Int = { lineIndex ->
+                        (if (hasHeadEntry) lineIndex - 1 else lineIndex)
+                            .coerceIn(0, selectableLines.lastIndex)
+                    }
+                    val preselected =
+                        sharePreselectedLineIndices
+                            ?.map(toSelectableIndex)
+                            ?.distinct()
+                            ?.sorted()
+                    if (preselected != null && preselected.size in 1..MAX_SHARE_LYRIC_LINES &&
+                        preselected.last() - preselected.first() + 1 == preselected.size
+                    ) {
+                        preselected.first()..preselected.last()
+                    } else {
+                        val active = toSelectableIndex(currentLineIndex)
+                        active..active
+                    }
+                }
+            var shareSelection by remember(shareDialogData) { mutableStateOf(initialShareSelection) }
+            val pickerListState = rememberLazyListState()
+
+            // Picker text: blank lines are dropped when the card is built, exactly as
+            // SimpMusic does. Falls back to the dialog's lyrics text if nothing remains.
+            val selectedLyricsText =
+                shareSelection?.let { range ->
+                    selectableLines
+                        .slice(
+                            range.first.coerceIn(0, selectableLines.lastIndex)..
+                                range.last.coerceIn(0, selectableLines.lastIndex),
+                        ).map { it.text }
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n")
+                        .ifBlank { lyricsText }
+                } ?: lyricsText
+
+            // SimpMusic-style tap behaviour on the picker (see updateShareLineSelection):
+            // extend at an end, shrink from a tapped end, restart from a tapped middle
+            // line, or start a new selection. Extending past 3 lines keeps the selection
+            // and reuses the existing "Maximum selection limit reached" toast.
+            val onPickLine: (Int) -> Unit = { index ->
+                val previous = shareSelection
+                val next = updateShareLineSelection(previous, index)
+                shareSelection = next
+                if (next == previous && previous != null &&
+                    (index == previous.first - 1 || index == previous.last + 1)
+                ) {
+                    showMaxSelectionToast = true
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                shareSelection?.let { pickerListState.scrollToItem(it.first) }
+            }
 
             var previewBackgroundStyle by remember { mutableStateOf(LyricsBackgroundStyle.SOLID) }
 
@@ -1963,7 +2053,7 @@ fun OriginalLyrics(
             val textMeasurer = rememberTextMeasurer()
 
             rememberAdjustedFontSize(
-                text = lyricsText,
+                text = selectedLyricsText,
                 maxWidth = previewAvailableWidth,
                 maxHeight = previewAvailableHeight,
                 density = density,
@@ -1972,6 +2062,70 @@ fun OriginalLyrics(
                 style = textStyleForMeasurement,
                 textMeasurer = textMeasurer,
             )
+
+            // Renders the card once, then either saves it to the gallery or shares it
+            // from the cache. Sharing never writes to the gallery.
+            fun exportLyricsImage(saveToGallery: Boolean) {
+                showColorPickerDialog = false
+                sharePreselectedLineIndices = null
+                showProgressDialog = true
+                scope.launch {
+                    try {
+                        val screenWidth = configuration.containerSize.width
+                        val screenHeight = configuration.containerSize.height
+
+                        val image =
+                            ComposeToImage.createLyricsImage(
+                                context = context,
+                                coverArtUrl = coverUrl,
+                                songTitle = songTitle,
+                                artistName = artists,
+                                lyrics = selectedLyricsText,
+                                width = (screenWidth * density.density).toInt(),
+                                height = (screenHeight * density.density).toInt(),
+                                backgroundColor = previewBackgroundColor.toArgb(),
+                                backgroundStyle = previewBackgroundStyle,
+                                textColor = previewTextColor.toArgb(),
+                                secondaryTextColor = previewSecondaryTextColor.toArgb(),
+                                lyricsAlignment =
+                                    when (lyricsTextPosition) {
+                                        LyricsPosition.LEFT -> Layout.Alignment.ALIGN_NORMAL
+                                        LyricsPosition.CENTER -> Layout.Alignment.ALIGN_CENTER
+                                        LyricsPosition.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+                                    },
+                            )
+                        val timestamp = System.currentTimeMillis()
+                        val filename = "lyrics_$timestamp"
+                        if (saveToGallery) {
+                            ComposeToImage.saveBitmapAsFile(context, image, filename)
+                            Toast
+                                .makeText(
+                                    context,
+                                    imageSavedStr,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                        } else {
+                            val uri = ComposeToImage.saveBitmapToCacheForShare(context, image, filename)
+                            val shareIntent =
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "image/png"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                            context.startActivity(Intent.createChooser(shareIntent, shareLyricsStr))
+                        }
+                    } catch (e: Exception) {
+                        Toast
+                            .makeText(
+                                context,
+                                String.format(failedToCreateImageTemplate, e.message ?: ""),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                    } finally {
+                        showProgressDialog = false
+                    }
+                }
+            }
 
             LaunchedEffect(coverUrl) {
                 if (coverUrl != null) {
@@ -1999,6 +2153,8 @@ fun OriginalLyrics(
                                         }
                                 paletteColors.clear()
                                 paletteColors.addAll(colors.take(5))
+                                artworkDominantColor =
+                                    Color(palette.getDominantColor(Color(0xFF242424).toArgb()))
                             }
                         } catch (_: Exception) {
                         }
@@ -2006,7 +2162,17 @@ fun OriginalLyrics(
                 }
             }
 
-            BasicAlertDialog(onDismissRequest = { showColorPickerDialog = false }) {
+            // Default background = the artwork's dominant color, applied once per cover so
+            // a manual pick survives reopening the dialog for the same song.
+            LaunchedEffect(artworkDominantColor, coverUrl) {
+                val dominant = artworkDominantColor ?: return@LaunchedEffect
+                if (shareArtworkDefaultAppliedFor != coverUrl) {
+                    shareArtworkDefaultAppliedFor = coverUrl
+                    applyBackgroundColor(dominant)
+                }
+            }
+
+            BasicAlertDialog(onDismissRequest = { showColorPickerDialog = false; sharePreselectedLineIndices = null }) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     modifier =
@@ -2029,6 +2195,52 @@ fun OriginalLyrics(
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
+
+                        if (selectableLines.isNotEmpty()) {
+                            Text(text = stringResource(id = R.string.share_lyrics_select_lines), style = MaterialTheme.typography.titleMedium)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LazyColumn(
+                                state = pickerListState,
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(200.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                            ) {
+                                itemsIndexed(selectableLines) { index, entry ->
+                                    val isPicked = shareSelection?.contains(index) == true
+                                    if (entry.text.isBlank()) {
+                                        // Empty lines stay in place as spacers so indices match
+                                        // the playing lyrics, and are dropped when the card is built.
+                                        Spacer(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .height(14.dp)
+                                                    .background(if (isPicked) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                                    .clickable { onPickLine(index) },
+                                        )
+                                    } else {
+                                        Text(
+                                            text = entry.text,
+                                            color = if (isPicked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .background(if (isPicked) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                                    .clickable { onPickLine(index) }
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
 
                         Text(text = stringResource(id = R.string.player_background_style), style = MaterialTheme.typography.titleMedium)
                         Row(
@@ -2061,7 +2273,7 @@ fun OriginalLyrics(
                                     .clip(RoundedCornerShape(12.dp)),
                         ) {
                             LyricsImageCard(
-                                lyricText = lyricsText,
+                                lyricText = selectedLyricsText,
                                 mediaMetadata = mediaMetadata ?: return@Box,
                                 backgroundColor = previewBackgroundColor,
                                 backgroundStyle = previewBackgroundStyle,
@@ -2075,22 +2287,23 @@ fun OriginalLyrics(
 
                         Text(text = stringResource(id = R.string.background_color), style = MaterialTheme.typography.titleMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                            // Five swatches like SimpMusic: the artwork's dominant color first
+                            // (default), then four fixed dark/light tones.
                             (
-                                paletteColors +
+                                listOfNotNull(artworkDominantColor) +
                                     listOf(
-                                        Color(0xFF242424),
-                                        Color(0xFF121212),
-                                        Color.White,
-                                        Color.Black,
-                                        Color(0xFFF5F5F5),
+                                        Color(0xFF1F1F1F),
+                                        Color(0xFF2F5D50),
+                                        Color(0xFF7A3B3B),
+                                        Color(0xFFE8E2D4),
                                     )
-                            ).distinct().take(8).forEach { color ->
+                            ).distinct().forEach { color ->
                                 Box(
                                     modifier =
                                         Modifier
                                             .size(32.dp)
                                             .background(color, shape = RoundedCornerShape(8.dp))
-                                            .clickable { previewBackgroundColor = color }
+                                            .clickable { applyBackgroundColor(color) }
                                             .border(
                                                 2.dp,
                                                 if (previewBackgroundColor ==
@@ -2153,60 +2366,28 @@ fun OriginalLyrics(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        Button(
-                            onClick = {
-                                showColorPickerDialog = false
-                                showProgressDialog = true
-                                scope.launch {
-                                    try {
-                                        val screenWidth = configuration.containerSize.width
-                                        val screenHeight = configuration.containerSize.height
-
-                                        val image =
-                                            ComposeToImage.createLyricsImage(
-                                                context = context,
-                                                coverArtUrl = coverUrl,
-                                                songTitle = songTitle,
-                                                artistName = artists,
-                                                lyrics = lyricsText,
-                                                width = (screenWidth * density.density).toInt(),
-                                                height = (screenHeight * density.density).toInt(),
-                                                backgroundColor = previewBackgroundColor.toArgb(),
-                                                backgroundStyle = previewBackgroundStyle,
-                                                textColor = previewTextColor.toArgb(),
-                                                secondaryTextColor = previewSecondaryTextColor.toArgb(),
-                                                lyricsAlignment =
-                                                    when (lyricsTextPosition) {
-                                                        LyricsPosition.LEFT -> Layout.Alignment.ALIGN_NORMAL
-                                                        LyricsPosition.CENTER -> Layout.Alignment.ALIGN_CENTER
-                                                        LyricsPosition.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
-                                                    },
-                                            )
-                                        val timestamp = System.currentTimeMillis()
-                                        val filename = "lyrics_$timestamp"
-                                        val uri = ComposeToImage.saveBitmapAsFile(context, image, filename)
-                                        val shareIntent =
-                                            Intent(Intent.ACTION_SEND).apply {
-                                                type = "image/png"
-                                                putExtra(Intent.EXTRA_STREAM, uri)
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                        context.startActivity(Intent.createChooser(shareIntent, shareLyricsStr))
-                                    } catch (e: Exception) {
-                                        Toast
-                                            .makeText(
-                                                context,
-                                                String.format(failedToCreateImageTemplate, e.message ?: ""),
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                    } finally {
-                                        showProgressDialog = false
-                                    }
-                                }
-                            },
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(stringResource(id = R.string.share))
+                            OutlinedButton(
+                                onClick = { exportLyricsImage(saveToGallery = true) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.download),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(id = R.string.save_image))
+                            }
+                            Button(
+                                onClick = { exportLyricsImage(saveToGallery = false) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(id = R.string.share))
+                            }
                         }
                     }
                 }
@@ -2223,3 +2404,43 @@ private const val METROLIST_FAST_SEEK_DURATION = 600L // Less aggressive seeking
 
 // Lyrics constants
 val LyricsPreviewTime = 2.seconds
+
+// Maximum lines the share-image picker allows, mirroring SimpMusic's
+// MAX_SHARE_LYRIC_LINES: the selection is always one contiguous range.
+private const val MAX_SHARE_LYRIC_LINES = 3
+
+/**
+ * Text colors for a share card, derived from the background's luminance like
+ * SimpMusic's shareCardContentColor(): light backgrounds get dark text (#141414),
+ * dark backgrounds get white text; the secondary color is the same at 70% opacity.
+ */
+private fun shareCardContentColors(background: Color): Pair<Color, Color> {
+    val main = if (background.luminance() > 0.5f) Color(0xFF141414) else Color.White
+    return main to main.copy(alpha = 0.7f)
+}
+
+/**
+ * SimpMusic-style tap behaviour for the share-image line picker. The selection is a
+ * contiguous [IntRange]: tapping next to an end extends it (up to 3 lines), tapping
+ * a selected end shrinks it, tapping the middle restarts from that line, and tapping
+ * far away starts a new selection. Returns the current range unchanged when an
+ * extension would exceed [MAX_SHARE_LYRIC_LINES]; the caller shows the limit toast.
+ */
+private fun updateShareLineSelection(
+    current: IntRange?,
+    tapped: Int,
+): IntRange {
+    if (current == null) return tapped..tapped
+    return when {
+        tapped == current.first - 1 && current.count() < MAX_SHARE_LYRIC_LINES -> tapped..current.last
+        tapped == current.last + 1 && current.count() < MAX_SHARE_LYRIC_LINES -> current.first..tapped
+        tapped == current.first && current.count() > 1 -> (current.first + 1)..current.last
+        tapped == current.last && current.count() > 1 -> current.first..(current.last - 1)
+        // At the 3-line limit, tapping next to an end keeps the valid
+        // selection (the caller shows the limit toast when the range is
+        // returned unchanged) instead of silently restarting at 1 line.
+        tapped == current.first - 1 && current.count() == MAX_SHARE_LYRIC_LINES -> current
+        tapped == current.last + 1 && current.count() == MAX_SHARE_LYRIC_LINES -> current
+        else -> tapped..tapped
+    }
+}

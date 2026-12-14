@@ -57,6 +57,15 @@ object NeoBrutalismPalette {
     val Lime = Color(0xFFB8F35A)
     val LimeDark = Color(0xFF9BD83D)
     val Pink = Color(0xFFFF70A6)
+    /**
+     * Hard-shadow color in dark mode. Ink (#111111) on a dark surface
+     * (#171717 / #101010 / pure black) is practically invisible, so the
+     * shadow uses a darkened yellow instead: clearly visible against dark
+     * and pure-black backgrounds, distinct from the cream [OnDark] border,
+     * but muted enough not to glare across every card. Light mode keeps
+     * the [Ink] shadow.
+     */
+    val ShadowDark = Color(0xFF6E6216)
     /** Optional accents, not part of the core yellow / lime / pink trio. */
     val Blue = Color(0xFF83C9FF)
     val Orange = Color(0xFFFFA45B)
@@ -85,7 +94,11 @@ object NeoBrutalismMetrics {
  *
  * Dark-mode aware: when no explicit colors are given, the surface becomes
  * [NeoBrutalismPalette.PanelDark], the outline becomes light so the border
- * stays visible, and the hard shadow stays [NeoBrutalismPalette.Ink].
+ * stays visible, and the hard shadow becomes [NeoBrutalismPalette.ShadowDark]
+ * (a darkened yellow) instead of [NeoBrutalismPalette.Ink] — Ink on a dark
+ * surface is invisible, so the shadow keeps its offset shape in a tone that
+ * reads against #171717, #101010 and pure black. Light mode keeps the Ink
+ * shadow. An explicit [shadow] parameter always wins over both defaults.
  * Existing call sites keep working: all color parameters are optional and
  * keep their previous names.
  *
@@ -93,6 +106,11 @@ object NeoBrutalismMetrics {
  * handler uses (see [neoClickable]). While pressed, the shadow shrinks to
  * [pressedShadowOffset] and the panel sinks towards it, the classic
  * Neo Brutalism "pressed-in" feedback. Without a source the panel is static.
+ *
+ * Disabled state: pass [enabled] = false and the whole panel (surface,
+ * outline, shadow) fades to 38% opacity, mirroring how Material 3 dims a
+ * disabled button's container. The content itself is dimmed by the host
+ * control (e.g. Button's disabled content color).
  */
 @Composable
 fun Modifier.neoPanel(
@@ -104,11 +122,18 @@ fun Modifier.neoPanel(
     interactionSource: InteractionSource? = null,
     borderWidth: Dp = NeoBrutalismMetrics.Border,
     cornerRadius: Dp = NeoBrutalismMetrics.Corner,
+    enabled: Boolean = true,
 ): Modifier {
     val darkTheme = isPagaskaDarkTheme()
     val resolvedSurface = surface ?: if (darkTheme) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel
     val resolvedOutline = outline ?: if (darkTheme) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink
-    val resolvedShadow = shadow ?: NeoBrutalismPalette.Ink
+    val resolvedShadow = shadow ?: if (darkTheme) NeoBrutalismPalette.ShadowDark else NeoBrutalismPalette.Ink
+    // A disabled panel fades as a whole so it reads as inactive instead of
+    // looking like a bright, clickable control with a faded icon.
+    val disabledAlpha = 0.38f
+    val dimmedSurface = if (enabled) resolvedSurface else resolvedSurface.copy(alpha = disabledAlpha)
+    val dimmedOutline = if (enabled) resolvedOutline else resolvedOutline.copy(alpha = disabledAlpha)
+    val dimmedShadow = if (enabled) resolvedShadow else resolvedShadow.copy(alpha = disabledAlpha)
     val shape = RoundedCornerShape(cornerRadius)
     val pressed = if (interactionSource != null) {
         interactionSource.collectIsPressedAsState().value
@@ -124,7 +149,7 @@ fun Modifier.neoPanel(
         .drawWithContent {
             val offset = animatedShadowOffset.toPx()
             drawRoundRect(
-                color = resolvedShadow,
+                color = dimmedShadow,
                 topLeft = Offset(offset, offset),
                 size = size,
                 cornerRadius = CornerRadius(cornerRadius.toPx())
@@ -136,8 +161,8 @@ fun Modifier.neoPanel(
             }
         }
         .clip(shape)
-        .background(resolvedSurface, shape)
-        .border(borderWidth, resolvedOutline, shape)
+        .background(dimmedSurface, shape)
+        .border(borderWidth, dimmedOutline, shape)
 }
 
 /** Lighter card variant of [neoPanel]: same border, smaller hard shadow. */

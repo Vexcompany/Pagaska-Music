@@ -1913,6 +1913,16 @@ interface DatabaseDao {
     @Delete
     fun delete(lyrics: LyricsEntity)
 
+    /**
+     * One-time invalidation of stale lyrics rows written before the PR #27
+     * Kugou verification fix (see App.invalidateStaleLyricsCache): deletes
+     * rows fetched by Kugou plus LYRICS_NOT_FOUND poison rows (their provider
+     * is empty, so they are matched by their sentinel lyrics text).
+     * Plain DELETE query — no schema change. Returns rows deleted.
+     */
+    @Query("DELETE FROM lyrics WHERE provider = :kugouProvider OR lyrics = :notFound")
+    fun deleteStaleLyrics(kugouProvider: String, notFound: String): Int
+
     @Delete
     fun delete(searchHistory: SearchHistory)
 

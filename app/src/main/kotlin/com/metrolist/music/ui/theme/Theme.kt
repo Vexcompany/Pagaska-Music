@@ -45,6 +45,15 @@ val DefaultThemeColor = NeoBrutalismPalette.Yellow
  */
 val LocalPagaskaDarkTheme = compositionLocalOf<Boolean?> { null }
 
+/**
+ * Whether the pure-black theme variant is active, as passed to
+ * MetrolistTheme ([pureBlack]). Read by the decoration agent to switch off
+ * decorative elements on pure black, where extra shapes would only add
+ * noise. Null means no MetrolistTheme above this composable, same fallback
+ * rule as [LocalPagaskaDarkTheme].
+ */
+val LocalPagaskaPureBlack = compositionLocalOf<Boolean?> { null }
+
 @Composable
 fun MetrolistTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -96,7 +105,10 @@ fun MetrolistTheme(
     }
 
     // Use standard MaterialTheme instead of MaterialExpressiveTheme
-    CompositionLocalProvider(LocalPagaskaDarkTheme provides darkTheme) {
+    CompositionLocalProvider(
+        LocalPagaskaDarkTheme provides darkTheme,
+        LocalPagaskaPureBlack provides pureBlack,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,
