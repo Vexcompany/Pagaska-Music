@@ -28,8 +28,6 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.transition.AutoTransition
-import android.transition.TransitionManager
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -54,7 +52,7 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.target
 import com.metrolist.music.MainActivity
-import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.R
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.constants.PagaskaIslandEnabledKey
 import com.metrolist.music.constants.PagaskaIslandPositionKey
@@ -132,10 +130,16 @@ internal class PagaskaIslandController(
     // lagu (nama lagu pil kecil dimunculkan lagi). Bertahan melewati
     // removeOverlay() supaya deteksi tetap jalan setelah lockscreen.
     private var lastTrackKey: String? = null
-    // Animator teks pil kecil (nama lagu tumbuh/bergeser hilang dan
-    // baris lirik tumbuh/menyusut): satu animator bersama supaya
+    // Animator teks pil kecil (nama lagu muncul/bergeser hilang dan
+    // baris lirik muncul/menyusut): satu animator bersama supaya
     // animasi nama dan lirik tidak pernah bertabrakan di spot yang sama.
+    // Hanya alpha/translation yang dianimasikan; lebar teks dipasang
+    // sekali (lihat animateMiniTextIn) supaya window overlay
+    // WRAP_CONTENT tidak di-resize tiap frame.
     private var miniTextAnimator: ValueAnimator? = null
+    // Satu-satunya animator transisi antar mode (animateModeIn).
+    private var modeAnimator: ValueAnimator? = null
+    private var modeAnimatorView: View? = null
     private val miniTitleFadeRunnable = Runnable { fadeOutMiniTitle() }
     // Baris lirik lagu yang sedang diputar (dari database lokal,
     // diparsing LyricsUtils). Kosong = tidak ada lirik tersinkron,
@@ -266,8 +270,15 @@ internal class PagaskaIslandController(
      * outlines stay the same in light and dark mode, expressed here through
      * the shared palette tokens instead of hardcoded colors.
      */
-    private val neoCorner: Int
-        get() = NeoBrutalismMetrics.Corner.value.toInt()
+    // Corner khusus Island, terpisah dari token panel aplikasi
+    // (NeoBrutalismMetrics.Corner 3dp tidak disentuh): kartu pil besar
+    // dan shell plat shadow-nya WAJIB radius sama supaya shadow
+    // mengikuti curve kartu; cover pil besar dan wajah/shadow tombol
+    // mengikuti keluarga curve yang sama. Pil kecil dan bola tetap
+    // full-pill 50dp di tempatnya masing-masing.
+    private val islandCardCorner = 20
+    private val islandCoverCorner = 12
+    private val islandButtonCorner = 10
 
     private val islandPanel: Int
         get() = NeoBrutalismPalette.Panel.toArgb()
@@ -351,16 +362,19 @@ internal class PagaskaIslandController(
         playButton?.apply {
             contentDescription = if (activePlayer.isPlaying) "Jeda" else "Putar"
             setImageResource(
-                if (activePlayer.isPlaying) android.R.drawable.ic_media_pause
-                else android.R.drawable.ic_media_play,
+                if (activePlayer.isPlaying) R.drawable.ic_widget_pause
+                else R.drawable.ic_widget_play,
             )
         }
         if (artwork != coverUrl) {
             coverUrl = artwork
             listOfNotNull(coverView, miniCoverView, bubbleCoverView).forEach { image ->
                 if (artwork.isNullOrBlank()) {
-                    image.setImageResource(android.R.drawable.ic_media_play)
+                    image.setImageResource(R.drawable.ic_widget_play)
+                    image.setColorFilter(islandInk)
                 } else {
+                    // Artwork asli tidak boleh ikut ter-tint placeholder.
+                    image.clearColorFilter()
                     val request = ImageRequest.Builder(context)
                         .data(artwork)
                         .target(image)
@@ -388,9 +402,11 @@ internal class PagaskaIslandController(
             lastTrackKey = key
             observeLyricsForTrack(item.mediaId.takeIf { it.isNotBlank() })
             if (mode == IslandMode.MINI) showMiniTitle()
-        } else if (lyricsJob == null && lyricsTrackId == null) {
-            // Island dinyalakan lagi di tengah lagu yang sama:
-            // observasi lirik sempat dihentikan saat nonaktif.
+        } else if (lyricsJob?.isActive != true && (item.mediaId.isNotBlank() || lyricsTrackId == null)) {
+            // Island dinyalakan lagi di tengah lagu yang sama, atau job
+            // observasi sebelumnya berakhir karena error flow: mulai lagi
+            // observasi untuk lagu ini. observeLyricsForTrack() sendiri
+            // menjaga job yang masih aktif agar tidak diduplikasi.
             observeLyricsForTrack(item.mediaId.takeIf { it.isNotBlank() })
         }
         updateEqualizer()
@@ -424,7 +440,7 @@ internal class PagaskaIslandController(
         val shell = FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
-            background = roundedRect(islandInk, neoCorner, islandInk, 0)
+            background = roundedRect(islandInk, islandCardCorner, islandInk, 0)
             // Tap di luar island saat pil besar tampil -> collapse satu
             // tingkat jadi pil kecil. FLAG_WATCH_OUTSIDE_TOUCH (dipasang
             // hanya saat pil besar tampil, lihat setOutsideTouchWatch)
@@ -447,7 +463,7 @@ internal class PagaskaIslandController(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(9), dp(8), dp(9), dp(8))
-            background = roundedRect(NeoBrutalismPalette.Yellow.toArgb(), neoCorner, islandInk, 3)
+            background = roundedRect(NeoBrutalismPalette.Yellow.toArgb(), islandCardCorner, islandInk, 3)
             // Semua mode mulai tersembunyi supaya tidak berkedip sebelum
             // render() memilih mode yang tampil.
             visibility = View.GONE
@@ -479,7 +495,8 @@ internal class PagaskaIslandController(
         miniView = mini
         val miniCover = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageResource(android.R.drawable.ic_media_play)
+            setImageResource(R.drawable.ic_widget_play)
+            setColorFilter(islandInk)
             background = roundedRect(islandPanel, 50, islandInk, 2)
             clipToOutline = true
             contentDescription = "Sampul album"
@@ -543,8 +560,9 @@ internal class PagaskaIslandController(
 
         val cover = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageResource(android.R.drawable.ic_media_play)
-            background = roundedRect(islandPanel, neoCorner, islandInk, 2)
+            setImageResource(R.drawable.ic_widget_play)
+            setColorFilter(islandInk)
+            background = roundedRect(islandPanel, islandCoverCorner, islandInk, 2)
             clipToOutline = true
             contentDescription = "Sampul album"
         }
@@ -576,12 +594,12 @@ internal class PagaskaIslandController(
         topRow.addView(labels, LinearLayout.LayoutParams(dp(124), dp(42)))
 
         previousButton = islandButton(
-            android.R.drawable.ic_media_previous,
+            R.drawable.ic_widget_skip_previous,
             "Sebelumnya",
             dp(34),
         ) { player?.seekToPreviousMediaItem() }
         playButton = islandButton(
-            android.R.drawable.ic_media_pause,
+            R.drawable.ic_widget_pause,
             "Putar atau jeda",
             dp(38),
         ) {
@@ -598,12 +616,12 @@ internal class PagaskaIslandController(
             dp(28),
         ) { goToBall() }
         hideButton = islandButton(
-            android.R.drawable.ic_menu_close_clear_cancel,
+            R.drawable.close,
             "Sembunyikan Island sampai lagu berikutnya",
             dp(28),
         ) { hideIslandUntilNextTrack() }
         nextButton = islandButton(
-            android.R.drawable.ic_media_next,
+            R.drawable.ic_widget_skip_next,
             "Berikutnya",
             dp(34),
         ) { player?.seekToNextMediaItem() }
@@ -792,40 +810,100 @@ internal class PagaskaIslandController(
         window.flags = if (watch) window.flags or flag else window.flags and flag.inv()
     }
 
-    /** Animasi masuk state: fade + scale dari 88%, tanpa dependensi baru. */
-    private fun animateStateIn(view: View) {
+    /**
+     * Satu-satunya animasi transisi antar mode: scale 0,92 -> 1 dan
+     * alpha 0 -> 1 selama 260ms. Sengaja TANPA transisi bounds
+     * framework (ChangeBounds) di window overlay WRAP_CONTENT:
+     * transisi itu men-suppress layout root dan
+     * melawan resize window oleh WindowManager, dan bila ter-cancel
+     * di tengah (render() event player berikutnya) root/window bisa
+     * tertinggal lebih lebar dari pil kecil — kelebihan lebarnya
+     * tampil sebagai pelat shadow ink hitam kosong di kanan pil.
+     * Di sini ukuran window berubah sekali saat visibilitas di-swap,
+     * lalu hanya transform view yang bergerak.
+     *
+     * Pivot di jangkar mode tujuan: pil besar/kecil tumbuh dari
+     * atas-tengah ([anchorTop]), bola dari tengahnya. Pivot dihitung
+     * ulang tiap frame dari ukuran view terkini karena view yang baru
+     * di-swap bisa belum ter-layout (width/height masih ukuran mode
+     * sebelumnya atau 0).
+     */
+    private fun animateModeIn(view: View, anchorTop: Boolean) {
+        cancelModeAnimation()
         view.alpha = 0f
-        view.scaleX = 0.88f
-        view.scaleY = 0.88f
-        view.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(180L)
-            .start()
+        view.scaleX = 0.92f
+        view.scaleY = 0.92f
+        view.pivotX = view.width / 2f
+        view.pivotY = if (anchorTop) 0f else view.height / 2f
+        modeAnimatorView = view
+        modeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator(1.5f)
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                view.pivotX = view.width / 2f
+                view.pivotY = if (anchorTop) 0f else view.height / 2f
+                view.alpha = f
+                val scale = 0.92f + 0.08f * f
+                view.scaleX = scale
+                view.scaleY = scale
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    resetModeAnimationState(view)
+                }
+
+                override fun onAnimationCancel(animation: Animator) {
+                    resetModeAnimationState(view)
+                }
+            })
+            start()
+        }
     }
 
-    private fun animateOverlayChange() {
-        val container = root ?: return
-        if (android.os.Build.VERSION.SDK_INT >= 19) {
-            TransitionManager.beginDelayedTransition(container, AutoTransition().apply { duration = 210L })
+    /** Kembalikan alpha/scale/pivot view mode ke keadaan istirahat. */
+    private fun resetModeAnimationState(view: View) {
+        view.alpha = 1f
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.pivotX = view.width / 2f
+        view.pivotY = view.height / 2f
+        if (modeAnimatorView === view) {
+            modeAnimator = null
+            modeAnimatorView = null
         }
+    }
+
+    /**
+     * Batalkan animasi mode yang sedang jalan (pindah mode lagi
+     * sebelum selesai, atau overlay dilepas) dan pulihkan view-nya,
+     * supaya tidak ada mode yang tertinggal transparan/mengecil.
+     */
+    private fun cancelModeAnimation() {
+        val animator = modeAnimator ?: return
+        val view = modeAnimatorView
+        modeAnimator = null
+        modeAnimatorView = null
+        // Listener dilepas sebelum cancel supaya reset hanya terjadi
+        // sekali, eksplisit di bawah.
+        animator.removeAllListeners()
+        animator.cancel()
+        view?.let { resetModeAnimationState(it) }
     }
 
     private fun showPill() {
         val transition = showingMode != IslandMode.PILL
         showingMode = IslandMode.PILL
-        animateOverlayChange()
         setOutsideTouchWatch(true)
         cancelMiniTextAnimations()
         mainHandler.removeCallbacks(lyricTickRunnable)
-        root?.background = roundedRect(islandInk, neoCorner, islandInk, 0)
+        root?.background = roundedRect(islandInk, islandCardCorner, islandInk, 0)
         pillView?.visibility = View.VISIBLE
         miniView?.visibility = View.GONE
         bubbleView?.visibility = View.GONE
         // render() memanggil ini tiap event player; animasi masuk hanya
         // saat benar-benar pindah mode, bukan tiap render.
-        if (transition) pillView?.let { animateStateIn(it) }
+        if (transition) pillView?.let { animateModeIn(it, anchorTop = true) }
         updateEqualizer()
         root?.post { root?.let { view -> params?.let { runCatching { windowManager.updateViewLayout(view, it) } } } }
     }
@@ -833,20 +911,34 @@ internal class PagaskaIslandController(
     private fun showMini() {
         val transition = showingMode != IslandMode.MINI
         showingMode = IslandMode.MINI
-        animateOverlayChange()
         setOutsideTouchWatch(false)
         root?.background = roundedRect(islandInk, 50, islandInk, 0)
         pillView?.visibility = View.GONE
         bubbleView?.visibility = View.GONE
         miniView?.visibility = View.VISIBLE
         if (transition) {
-            miniView?.let { animateStateIn(it) }
+            miniView?.let { animateModeIn(it, anchorTop = true) }
             // Masuk mode pil kecil: nama lagu muncul transient lalu
             // bergeser masuk ke cover dan hilang (lihat showMiniTitle).
             showMiniTitle()
         }
         positionMiniPill()
         updateEqualizer()
+        // Pengaman resize meniru showPill(): positionMiniPill() di atas
+        // memanggil updateViewLayout sinkron sebelum layout pass hasil
+        // swap visibilitas, jadi jadwalkan satu requestLayout +
+        // updateViewLayout susulan sesudah layout berikutnya supaya
+        // root/window menyusut ke ukuran pil kecil yang sah (tanpa
+        // ini lebar sisa mode sebelumnya bisa tertinggal sebagai
+        // pelat hitam). Aman bila overlay sudah dilepas/diganti
+        // selagi runnable mengantre: root/params dibaca ulang dan
+        // view yang belum terpasang dilewati.
+        root?.post {
+            val view = root ?: return@post
+            if (!view.isAttachedToWindow) return@post
+            view.requestLayout()
+            params?.let { runCatching { windowManager.updateViewLayout(view, it) } }
+        }
     }
 
     /**
@@ -907,56 +999,77 @@ internal class PagaskaIslandController(
     }
 
     /**
-     * Teks pil kecil (nama lagu / baris lirik) muncul dari arah cover:
-     * lebar menyusut->alami, geser masuk, fade, supaya pil tumbuh
-     * halus bukan melompat. Lebar alami diukur dengan batas maxWidth
-     * yang sama (140dp).
+     * Pulihkan teks pil kecil ke keadaan istirahat: lebar alami
+     * (WRAP_CONTENT, tetap dibatasi maxWidth 140dp), marginStart
+     * penuh, alpha penuh, tanpa geser. Dipakai sesudah animasi
+     * selesai DAN saat animasi dibatalkan (cancelMiniTextAnimations),
+     * supaya tidak ada lebar/alpha sisa yang membuat pil lebih lebar
+     * atau teks setengah transparan menetap. Brand memakai
+     * miniLyricView yang sama dengan baris lirik, jadi pemulihan
+     * judul + lirik ini sekaligus memulihkan brand.
      */
-    private fun animateMiniTextIn(view: TextView) {
-        view.animate().cancel()
-        view.layoutParams = view.layoutParams.apply {
+    private fun restoreMiniTextLayout(view: TextView) {
+        val params = view.layoutParams
+        // Sudah pulih: jangan sentuh layoutParams, supaya pemanggilan
+        // berulang dari render()/cancel tidak memicu layout pass baru.
+        if (params.width == LinearLayout.LayoutParams.WRAP_CONTENT &&
+            (params !is LinearLayout.LayoutParams || params.marginStart == dp(7)) &&
+            view.alpha == 1f && view.translationX == 0f && view.translationY == 0f
+        ) {
+            return
+        }
+        view.layoutParams = params.apply {
             width = LinearLayout.LayoutParams.WRAP_CONTENT
             if (this is LinearLayout.LayoutParams) marginStart = dp(7)
         }
-        view.measure(
-            View.MeasureSpec.makeMeasureSpec(dp(140), View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-        )
-        val targetWidth = view.measuredWidth
-        view.visibility = View.VISIBLE
+        view.alpha = 1f
+        view.translationX = 0f
         view.translationY = 0f
-        if (targetWidth <= 0) {
-            view.translationX = 0f
-            view.alpha = 1f
-            return
-        }
+    }
+
+    /**
+     * Hentikan animator teks bersama tanpa memicu listener-nya
+     * (onAnimationEnd animasi geser hilang memanggil onDone, yang
+     * tidak boleh jalan saat animasi dibatalkan karena pindah
+     * mode/ganti lagu). Pemanggil memulihkan layout teksnya sendiri
+     * lewat restoreMiniTextLayout.
+     */
+    private fun stopMiniTextAnimator() {
         miniTextAnimator?.removeAllListeners()
         miniTextAnimator?.cancel()
+        miniTextAnimator = null
+    }
+
+    /**
+     * Teks pil kecil (nama lagu / baris lirik / brand) muncul dari
+     * arah cover: lebar alaminya dipasang SEKALI di awal (satu resize
+     * window), lalu hanya alpha + translationX yang bergerak. Lebar
+     * tidak lagi dianimasikan per frame — itu memaksa measure/layout
+     * + resize/reposisi window overlay WRAP_CONTENT tiap frame dan
+     * membuat animasi patah-patah.
+     */
+    private fun animateMiniTextIn(view: TextView) {
+        view.animate().cancel()
+        stopMiniTextAnimator()
+        restoreMiniTextLayout(view)
+        view.visibility = View.VISIBLE
+        view.alpha = 0f
+        view.translationX = -dp(16).toFloat()
         miniTextAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 280L
             interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float
-                view.layoutParams = view.layoutParams.apply {
-                    width = (targetWidth * f).roundToInt()
-                    if (this is LinearLayout.LayoutParams) {
-                        marginStart = (dp(7) * f).roundToInt()
-                    }
-                }
                 view.translationX = -dp(16) * (1f - f)
                 view.alpha = f
-                view.requestLayout()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    // Lebar kembali alami supaya teks berikutnya (baris
-                    // lirik lain) tidak terpotong lebar eksplisit ini.
-                    view.layoutParams = view.layoutParams.apply {
-                        width = LinearLayout.LayoutParams.WRAP_CONTENT
-                        if (this is LinearLayout.LayoutParams) marginStart = dp(7)
-                    }
-                    view.translationX = 0f
-                    view.alpha = 1f
+                    restoreMiniTextLayout(view)
+                }
+
+                override fun onAnimationCancel(animation: Animator) {
+                    restoreMiniTextLayout(view)
                 }
             })
             start()
@@ -978,21 +1091,25 @@ internal class PagaskaIslandController(
 
     /**
      * Teks pil kecil bergeser masuk ke arah cover art dan
-     * menghilang ke daerah cover: geser kiri + menyusut + memudar
-     * bersamaan, sehingga terlihat tersedot masuk ke cover, bukan
-     * fade di tempat. Dipakai nama lagu (fadeOutMiniTitle) dan
-     * brand placeholder (hideBrand) supaya animasinya sama.
-     * [onDone] dipanggil sesudah teks benar-benar hilang (atau
-     * langsung bila teks memang tidak tampil).
+     * menghilang ke daerah cover: geser kiri + memudar bersamaan,
+     * sehingga terlihat tersedot masuk ke cover, bukan fade di
+     * tempat. Lebar teks DIPERTAHANKAN selama geser (hanya
+     * translationX/alpha yang bergerak, tanpa resize window per
+     * frame); pil menyusut sekali saat teks jadi GONE di akhir.
+     * Dipakai nama lagu (fadeOutMiniTitle) dan brand placeholder
+     * (hideBrand) supaya animasinya sama. [onDone] dipanggil
+     * sesudah teks benar-benar hilang (atau langsung bila teks
+     * memang tidak tampil); pembatalan lewat stopMiniTextAnimator
+     * melepas listener dulu, jadi [onDone] tidak ikut terpanggil
+     * dan pemanggil memulihkan layout lewat restoreMiniTextLayout.
      */
     private fun slideMiniTextIntoCover(view: TextView, onDone: () -> Unit) {
-        miniTextAnimator?.removeAllListeners()
-        miniTextAnimator?.cancel()
+        view.animate().cancel()
+        stopMiniTextAnimator()
         val startWidth = view.width
         if (startWidth <= 0 || view.visibility != View.VISIBLE) {
             view.visibility = View.GONE
-            view.translationX = 0f
-            view.alpha = 1f
+            restoreMiniTextLayout(view)
             onDone()
             return
         }
@@ -1004,21 +1121,15 @@ internal class PagaskaIslandController(
             interpolator = AccelerateInterpolator(1.1f)
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float
-                view.layoutParams = view.layoutParams.apply {
-                    width = (startWidth * (1f - f)).roundToInt()
-                    if (this is LinearLayout.LayoutParams) {
-                        marginStart = (dp(7) * (1f - f)).roundToInt()
-                    }
-                }
                 view.translationX = -slidePx * f
                 view.alpha = 1f - f * f
-                view.requestLayout()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
+                    // GONE dulu, baru pulihkan lebar/alpha: satu resize
+                    // window di akhir, bukan per frame.
                     view.visibility = View.GONE
-                    view.translationX = 0f
-                    view.alpha = 1f
+                    restoreMiniTextLayout(view)
                     onDone()
                 }
             })
@@ -1136,11 +1247,15 @@ internal class PagaskaIslandController(
         // Listener dilepas sebelum cancel supaya onAnimationEnd
         // (yang memicu onMiniTitleDone) tidak ikut terpanggil saat
         // animasi dibatalkan karena pindah mode/ganti lagu.
-        miniTextAnimator?.removeAllListeners()
-        miniTextAnimator?.cancel()
-        miniTextAnimator = null
+        stopMiniTextAnimator()
         miniTitleView?.animate()?.cancel()
         miniLyricView?.animate()?.cancel()
+        // Pulihkan lebar/margin/alpha/geser judul dan lirik (brand
+        // berbagi miniLyricView) supaya pembatalan di tengah animasi
+        // tidak meninggalkan lebar eksplisit atau alpha setengah
+        // yang membuat pil terlalu lebar/transparan menetap.
+        miniTitleView?.let { restoreMiniTextLayout(it) }
+        miniLyricView?.let { restoreMiniTextLayout(it) }
     }
 
     /**
@@ -1160,7 +1275,9 @@ internal class PagaskaIslandController(
      * dengan yang ditampilkan player.
      */
     private fun observeLyricsForTrack(mediaId: String?) {
-        if (mediaId == lyricsTrackId && lyricsJob != null) return
+        // A completed/failed job is not an active observation, even when
+        // it still points at this track: allow it to be restarted.
+        if (mediaId == lyricsTrackId && lyricsJob?.isActive == true) return
         lyricsJob?.cancel()
         lyricsJob = null
         // "" = lagu tanpa mediaId (tidak ada lirik untuk diamati),
@@ -1186,6 +1303,16 @@ internal class PagaskaIslandController(
                 entity to (song?.song?.lyricsOffset ?: 0)
             }.catch {
                 // Fail-open: gagal baca database = pil kecil bersih.
+                // Clear the dead job's identity so the next render() for
+                // this same track can start a fresh observation instead
+                // of being blocked forever by a non-null completed job.
+                if (lyricsTrackId == mediaId) {
+                    lyricsJob = null
+                    lyricsTrackId = null
+                    lyricsResolved = true
+                    updateMiniLyric(animate = false)
+                    maybeStartBrandCycle()
+                }
             }.collect { (entity, offset) ->
                 val parsed = withContext(Dispatchers.Default) {
                     runCatching {
@@ -1297,26 +1424,33 @@ internal class PagaskaIslandController(
         }
         currentLyricIndex = index
         if (view.visibility == View.VISIBLE && animate) {
-            // Ganti baris: crossfade + geser vertikal singkat. Animator
-            // lebar (tumbuh/menyusut) dihentikan dan lebar dikembalikan
-            // ke WRAP_CONTENT supaya baris baru tidak terpotong lebar
-            // baris lama; perubahan lebar pil dianimasikan
-            // AutoTransition saat teks benar-benar diganti.
-            miniTextAnimator?.removeAllListeners()
-            miniTextAnimator?.cancel()
+            // Ganti baris: satu crossfade + geser vertikal singkat.
+            // Animator teks dihentikan dan lebar dikembalikan ke
+            // WRAP_CONTENT supaya baris baru tidak terpotong lebar
+            // baris lama; lebar baru dipasang sekali saat teks
+            // diganti di tengah crossfade (satu resize window),
+            // tanpa transisi bounds dan tanpa animasi lebar per frame.
+            stopMiniTextAnimator()
             view.layoutParams = view.layoutParams.apply {
                 width = LinearLayout.LayoutParams.WRAP_CONTENT
                 if (this is LinearLayout.LayoutParams) marginStart = dp(7)
             }
+            view.translationX = 0f
             view.animate().cancel()
             view.animate()
                 .alpha(0f)
                 .translationY(dp(4).toFloat())
                 .setDuration(120L)
                 .withEndAction {
-                    // Baris bisa sudah berganti lagi selagi fade-out.
-                    if (currentLyricIndex != index) return@withEndAction
-                    animateOverlayChange()
+                    // Baris bisa sudah berganti lagi selagi fade-out:
+                    // pulihkan alpha/geser supaya teks tidak tertinggal
+                    // transparan; evaluasi berikutnya yang memasang
+                    // baris yang benar.
+                    if (currentLyricIndex != index) {
+                        view.alpha = 1f
+                        view.translationY = 0f
+                        return@withEndAction
+                    }
                     view.text = text
                     view.translationY = -dp(4).toFloat()
                     view.animate()
@@ -1327,23 +1461,16 @@ internal class PagaskaIslandController(
                 }
                 .start()
         } else {
-            miniTextAnimator?.removeAllListeners()
-            miniTextAnimator?.cancel()
+            stopMiniTextAnimator()
             view.animate().cancel()
             view.text = text
             if (animate) {
-                // Muncul dari bersih: tumbuh dari arah cover seperti
+                // Muncul dari bersih: masuk dari arah cover seperti
                 // nama lagu.
                 animateMiniTextIn(view)
             } else {
                 view.visibility = View.VISIBLE
-                view.alpha = 1f
-                view.translationX = 0f
-                view.translationY = 0f
-                view.layoutParams = view.layoutParams.apply {
-                    width = LinearLayout.LayoutParams.WRAP_CONTENT
-                    if (this is LinearLayout.LayoutParams) marginStart = dp(7)
-                }
+                restoreMiniTextLayout(view)
             }
         }
     }
@@ -1351,41 +1478,33 @@ internal class PagaskaIslandController(
     private fun hideMiniLyric(animate: Boolean) {
         val view = miniLyricView ?: return
         view.animate().cancel()
-        if (view.visibility != View.VISIBLE) return
-        val startWidth = view.width
-        if (!animate || startWidth <= 0) {
-            miniTextAnimator?.removeAllListeners()
-            miniTextAnimator?.cancel()
-            view.visibility = View.GONE
-            view.alpha = 1f
-            view.translationX = 0f
-            view.translationY = 0f
+        if (view.visibility != View.VISIBLE) {
+            restoreMiniTextLayout(view)
             return
         }
-        // Menyusut + memudar ke arah cover, seperti nama lagu hilang,
-        // supaya pil mengecil halus jadi bersih.
-        miniTextAnimator?.removeAllListeners()
-        miniTextAnimator?.cancel()
+        if (!animate || view.width <= 0) {
+            stopMiniTextAnimator()
+            view.visibility = View.GONE
+            restoreMiniTextLayout(view)
+            return
+        }
+        // Memudar + bergeser ke arah cover, seperti nama lagu hilang.
+        // Lebar dipertahankan selama animasi (alpha/translation saja,
+        // tanpa resize window per frame); pil menyusut sekali saat
+        // teks jadi GONE di akhir.
+        stopMiniTextAnimator()
         miniTextAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 220L
             interpolator = AccelerateInterpolator(1.1f)
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float
-                view.layoutParams = view.layoutParams.apply {
-                    width = (startWidth * (1f - f)).roundToInt()
-                    if (this is LinearLayout.LayoutParams) {
-                        marginStart = (dp(7) * (1f - f)).roundToInt()
-                    }
-                }
+                view.translationX = -dp(16) * f
                 view.alpha = 1f - f
-                view.requestLayout()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     view.visibility = View.GONE
-                    view.alpha = 1f
-                    view.translationX = 0f
-                    view.translationY = 0f
+                    restoreMiniTextLayout(view)
                 }
             })
             start()
@@ -1457,7 +1576,6 @@ internal class PagaskaIslandController(
         val shell = root ?: return
         val transition = showingMode != IslandMode.BALL
         showingMode = IslandMode.BALL
-        animateOverlayChange()
         setOutsideTouchWatch(false)
         cancelMiniTextAnimations()
         mainHandler.removeCallbacks(lyricTickRunnable)
@@ -1467,7 +1585,7 @@ internal class PagaskaIslandController(
         updateEqualizer()
         bubbleView?.let { existing ->
             existing.visibility = View.VISIBLE
-            if (transition) animateStateIn(existing)
+            if (transition) animateModeIn(existing, anchorTop = false)
             // Jangan tarik bola kembali ke posisi tersimpan di tengah
             // drag (render() bisa terpanggil dari event player).
             if (bubbleDragging) return
@@ -1493,13 +1611,15 @@ internal class PagaskaIslandController(
             elevation = 0f
             val art = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setImageResource(android.R.drawable.ic_media_play)
+                setImageResource(R.drawable.ic_widget_play)
+                setColorFilter(islandInk)
                 contentDescription = "Pagaska Island, ketuk untuk membuka kontrol musik"
                 clipToOutline = true
                 background = roundedRect(islandPanel, 50, islandInk, 1)
             }
             bubbleCoverView = art
             coverUrl?.takeIf(String::isNotBlank)?.let { url ->
+                art.clearColorFilter()
                 context.imageLoader.enqueue(ImageRequest.Builder(context).data(url).target(art).build())
             }
             addView(art, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
@@ -1508,7 +1628,7 @@ internal class PagaskaIslandController(
         }
         bubbleView = bubble
         shell.addView(bubble, FrameLayout.LayoutParams(dp(56), dp(56)))
-        if (transition) animateStateIn(bubble)
+        if (transition) animateModeIn(bubble, anchorTop = false)
         val savedX = islandPrefs.getInt("bubble_x", -1)
         val savedY = islandPrefs.getInt("bubble_y", -1)
         params?.let { window ->
@@ -1726,7 +1846,7 @@ internal class PagaskaIslandController(
         description: String,
         size: Int,
         action: () -> Unit,
-    ): ImageButton = newIslandButton(size, action).apply {
+    ): ImageButton = newIslandButton(size, action = action).apply {
         contentDescription = description
         setImageResource(icon)
     }
@@ -1736,18 +1856,25 @@ internal class PagaskaIslandController(
         description: String,
         size: Int,
         action: () -> Unit,
-    ): ImageButton = newIslandButton(size, action).apply {
+    ): ImageButton = newIslandButton(size, iconPaddingDp = 5, action).apply {
+        // Bubble tetap padding 5dp: cincinnya digambar penuh sampai
+        // tepi drawable, beda dengan glyph vektor transport/Sembunyi
+        // yang punya margin bawaan di dalam kotak 24dp-nya.
         contentDescription = description
         setImageDrawable(icon)
     }
 
     private fun newIslandButton(
         size: Int,
+        // Ikon vektor filled (transport + Sembunyi) glyph-nya hanya
+        // mengisi sebagian kotak 24dp, jadi padding 3dp supaya ukuran
+        // tampilnya seimbang dengan cincin Bubble.
+        iconPaddingDp: Int = 3,
         action: () -> Unit,
     ): ImageButton = ImageButton(context).apply {
         setColorFilter(islandInk)
         background = neoButtonDrawable()
-        setPadding(dp(5), dp(5), dp(5), dp(5))
+        setPadding(dp(iconPaddingDp), dp(iconPaddingDp), dp(iconPaddingDp), dp(iconPaddingDp))
         // Press-in feedback: the hard shadow vanishes while pressed,
         // the classic Neo Brutalism "sunk button" state.
         setOnTouchListener { _, event ->
@@ -1820,11 +1947,11 @@ internal class PagaskaIslandController(
     private fun neoButtonDrawable(pressed: Boolean = false): LayerDrawable {
         val shadow = GradientDrawable().apply {
             setColor(islandInk)
-            cornerRadius = dp(neoCorner).toFloat()
+            cornerRadius = dp(islandButtonCorner).toFloat()
         }
         val face = GradientDrawable().apply {
             setColor(islandPanel)
-            cornerRadius = dp(neoCorner).toFloat()
+            cornerRadius = dp(islandButtonCorner).toFloat()
             setStroke(dp(2), islandInk)
         }
         return LayerDrawable(arrayOf(shadow, face)).apply {
@@ -1902,6 +2029,7 @@ internal class PagaskaIslandController(
         // Baris lirik yang sudah dimuat dipertahankan supaya Island
         // langsung benar saat kembali dari lockscreen.
         cancelMiniTextAnimations()
+        cancelModeAnimation()
         equalizerView?.playing = false
         userSeeking = false
         showingMode = null

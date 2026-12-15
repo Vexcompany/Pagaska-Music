@@ -8,7 +8,6 @@ package com.metrolist.music.ui.component
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +36,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.dp
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
 
 /**
@@ -76,7 +76,7 @@ fun Material3SettingsGroup(
                         .animateContentSize()
                         .neoCard(
                             surface = if (useLowContrast) {
-                                if (isSystemInDarkTheme()) NeoBrutalismPalette.MutedDark else NeoBrutalismPalette.Muted
+                                if (isPagaskaDarkTheme()) NeoBrutalismPalette.MutedDark else NeoBrutalismPalette.Muted
                             } else {
                                 null
                             },

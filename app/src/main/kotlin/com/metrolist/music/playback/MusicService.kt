@@ -151,6 +151,7 @@ import com.metrolist.music.constants.MediaSessionConstants.CommandToggleLike
 import com.metrolist.music.constants.MediaSessionConstants.CommandToggleRepeatMode
 import com.metrolist.music.constants.MediaSessionConstants.CommandToggleShuffle
 import com.metrolist.music.constants.MediaSessionConstants.CommandToggleStartRadio
+import com.metrolist.music.constants.PagaskaIslandEnabledKey
 import com.metrolist.music.constants.PauseListenHistoryKey
 import com.metrolist.music.constants.PauseOnMute
 import com.metrolist.music.constants.PersistentQueueKey
@@ -252,6 +253,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -954,25 +956,59 @@ class MusicService :
             updateWidgetUI(player.isPlaying)
         }
 
+        // Fetch lyrics automatically once per track when either surface
+        // that displays them is enabled: the player lyrics pane
+        // (ShowLyricsKey, written by its toggle) or Pagaska Island
+        // (PagaskaIslandEnabledKey). Reading both preferences reactively
+        // means toggling Island on for the current track starts the fetch
+        // without a process restart. Observe the lyrics row itself
+        // instead of sampling first() once: a row deleted by the one-time
+        // invalidation (or arriving from a later fetch) is then seen
+        // without waiting for a track change. distinctUntilChanged
+        // prevents Room table invalidations that re-emit the same row
+        // from restarting a fetch, and a transient failure writes no row,
+        // so it cannot retrigger this collector in a loop. collectLatest
+        // cancels the previous track's fetch on a rapid track change or
+        // when both surfaces are turned off.
         combine(
             currentMediaMetadata.distinctUntilChangedBy { it?.id },
-            dataStore.data.map { it[ShowLyricsKey] ?: false }.distinctUntilChanged(),
-        ) { mediaMetadata, showLyrics ->
-            mediaMetadata to showLyrics
-        }.collectLatest(scope) { (mediaMetadata, showLyrics) ->
-            if (showLyrics && mediaMetadata != null && database
-                    .lyrics(mediaMetadata.id)
-                    .first() == null
-            ) {
-                val lyricsWithProvider = lyricsHelper.getLyrics(mediaMetadata)
-                database.query {
-                    upsert(
-                        LyricsEntity(
-                            id = mediaMetadata.id,
-                            lyrics = lyricsWithProvider.lyrics,
-                            provider = lyricsWithProvider.provider,
-                        ),
-                    )
+            dataStore.data
+                .map { preferences ->
+                    (preferences[ShowLyricsKey] ?: false) ||
+                        (preferences[PagaskaIslandEnabledKey] ?: false)
+                }.distinctUntilChanged(),
+        ) { mediaMetadata, autoFetchLyrics ->
+            mediaMetadata to autoFetchLyrics
+        }.flatMapLatest { (mediaMetadata, autoFetchLyrics) ->
+            if (!autoFetchLyrics || mediaMetadata == null) {
+                flowOf(Triple(mediaMetadata, autoFetchLyrics, null))
+            } else {
+                database.lyrics(mediaMetadata.id).map { lyrics ->
+                    Triple(mediaMetadata, autoFetchLyrics, lyrics)
+                }
+            }
+        }.distinctUntilChanged().collectLatest(scope) { (mediaMetadata, autoFetchLyrics, lyrics) ->
+            if (autoFetchLyrics && mediaMetadata != null && lyrics == null) {
+                try {
+                    val lyricsWithProvider = lyricsHelper.getLyrics(mediaMetadata)
+                    // A provider call that ignored cancellation must not
+                    // store a previous track's result after a rapid skip
+                    // or after Island/lyrics were turned off mid-fetch.
+                    if (!lyricsWithProvider.isTransientFailure && coroutineContext.isActive) {
+                        database.query {
+                            upsert(
+                                LyricsEntity(
+                                    id = mediaMetadata.id,
+                                    lyrics = lyricsWithProvider.lyrics,
+                                    provider = lyricsWithProvider.provider,
+                                ),
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Fail open: a lyrics fetch must never disturb playback.
                 }
             }
         }
