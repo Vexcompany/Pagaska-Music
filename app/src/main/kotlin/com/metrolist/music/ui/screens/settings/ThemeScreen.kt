@@ -81,6 +81,7 @@ import com.metrolist.music.ui.theme.DefaultThemeColor
 import com.metrolist.music.ui.theme.MetrolistTheme
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
@@ -627,7 +628,7 @@ fun PaletteItem(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel),
+                    .background(if (isPagaskaDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

@@ -6,7 +6,6 @@
 package com.metrolist.music.ui.screens.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoSwitchColors
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -115,7 +115,7 @@ fun AccountSettings(
 
     Column(
         modifier = Modifier
-            .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
+            .background(if (isPagaskaDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
             .padding(16.dp)
             .verticalScroll(rememberScrollState())
     ) {
@@ -385,7 +385,7 @@ fun AccountSettings(
         Column(
             modifier = Modifier
                 .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
-                .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
+                .background(if (isPagaskaDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
         ) {
             PreferenceEntry(
                 title = { Text(stringResource(R.string.integrations)) },
@@ -396,7 +396,7 @@ fun AccountSettings(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
+                    .background(if (isPagaskaDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
             )
 
             Spacer(Modifier.height(4.dp))
@@ -420,7 +420,7 @@ fun AccountSettings(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
+                    .background(if (isPagaskaDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel)
             )
 
             Spacer(Modifier.height(4.dp))

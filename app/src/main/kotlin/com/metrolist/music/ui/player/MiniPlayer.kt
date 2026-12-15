@@ -103,6 +103,7 @@ import com.metrolist.music.ui.screens.settings.DarkMode
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.NeoDiagonalStrip
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.theme.neoClickable
 import com.metrolist.music.ui.theme.neoPanel
@@ -792,9 +793,9 @@ private fun LegacyMiniPlayer(
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                 .clip(RoundedCornerShape(topStart = NeoBrutalismMetrics.Corner, topEnd = NeoBrutalismMetrics.Corner))
                 .background(
-                    if (pureBlack && isSystemInDarkTheme()) {
+                    if (pureBlack && isPagaskaDarkTheme()) {
                         Color.Black
-                    } else if (isSystemInDarkTheme()) {
+                    } else if (isPagaskaDarkTheme()) {
                         NeoBrutalismPalette.PanelDark
                     } else {
                         NeoBrutalismPalette.Panel
@@ -1004,7 +1005,7 @@ private fun LegacyMiniMediaInfo(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .background(if (isSystemInDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel),
+                        .background(if (isPagaskaDarkTheme()) NeoBrutalismPalette.PanelDark else NeoBrutalismPalette.Panel),
             )
 
             val thumbnailUrl =

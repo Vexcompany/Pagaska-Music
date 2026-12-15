@@ -94,12 +94,16 @@ constructor(
         lyricsEntity: LyricsEntity?,
     ) {
         database.query {
-            lyricsEntity?.let(::delete)
             val lyricsWithProvider =
                 runBlocking {
                     lyricsHelper.getLyrics(mediaMetadata)
                 }
-            upsert(LyricsEntity(mediaMetadata.id, lyricsWithProvider.lyrics, lyricsWithProvider.provider))
+            // A transient offline/timeout failure must neither replace
+            // the existing row nor become a permanent LYRICS_NOT_FOUND.
+            if (!lyricsWithProvider.isTransientFailure) {
+                lyricsEntity?.let(::delete)
+                upsert(LyricsEntity(mediaMetadata.id, lyricsWithProvider.lyrics, lyricsWithProvider.provider))
+            }
         }
     }
 }

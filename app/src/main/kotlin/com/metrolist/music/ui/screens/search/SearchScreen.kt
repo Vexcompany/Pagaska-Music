@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -70,6 +69,7 @@ import com.metrolist.music.db.entities.SearchHistory
 import com.metrolist.music.playback.queues.YouTubeQueue
 import com.metrolist.music.ui.component.HideOnScrollFAB
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.utils.SearchRoutes
 import com.metrolist.music.utils.rememberEnumPreference
@@ -241,7 +241,7 @@ fun SearchScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 16.sp,
                                 ),
-                            cursorBrush = SolidColor(if (isSystemInDarkTheme()) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink),
+                            cursorBrush = SolidColor(if (isPagaskaDarkTheme()) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink),
                             singleLine = true,
                             decorationBox = { innerTextField ->
                                 if (query.text.isEmpty()) {

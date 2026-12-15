@@ -28,7 +28,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -111,6 +116,12 @@ object NeoBrutalismMetrics {
  * outline, shadow) fades to 38% opacity, mirroring how Material 3 dims a
  * disabled button's container. The content itself is dimmed by the host
  * control (e.g. Button's disabled content color).
+ *
+ * Transparent/translucent surfaces are safe: the shadow is clipped to the
+ * area outside the panel outline, so it never shows through the panel as a
+ * full shadow-colored box behind the content (the MiniPlayer action buttons
+ * on a transparent surface in light theme). Opaque surfaces skip the clip
+ * because the surface already covers the shadow's interior exactly.
  */
 @Composable
 fun Modifier.neoPanel(
@@ -148,14 +159,51 @@ fun Modifier.neoPanel(
     return this
         .drawWithContent {
             val offset = animatedShadowOffset.toPx()
-            drawRoundRect(
-                color = dimmedShadow,
-                topLeft = Offset(offset, offset),
-                size = size,
-                cornerRadius = CornerRadius(cornerRadius.toPx())
-            )
             // The shadow stays put while the panel sinks into it.
             val sink = (shadowOffset - animatedShadowOffset).toPx()
+            // Clamp like RoundedCornerShape does, so the clip outline below
+            // matches the panel outline even for an oversized corner radius.
+            val radiusPx = cornerRadius.toPx()
+                .coerceIn(0f, minOf(size.width, size.height) / 2f)
+            val drawShadow: DrawScope.() -> Unit = {
+                drawRoundRect(
+                    color = dimmedShadow,
+                    topLeft = Offset(offset, offset),
+                    size = size,
+                    cornerRadius = CornerRadius(radiusPx)
+                )
+            }
+            if (dimmedSurface.alpha < 1f) {
+                // The surface will not cover the shadow's interior, so clip
+                // the shadow to outside the panel outline: only the offset
+                // edge peeking out from behind the panel stays visible, and
+                // a transparent panel no longer becomes a solid shadow box.
+                // The panel outline sits at (sink, sink) because the content
+                // below is translated by sink while pressed; clipping against
+                // the untranslated rect would erase the pressed shadow edge
+                // and leave a shadow strip inside the panel. The rounded
+                // outline (not the bounding rect) keeps the shadow visible
+                // in the corner notches, exactly as behind an opaque panel.
+                val panelOutline = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = sink,
+                            top = sink,
+                            right = sink + size.width,
+                            bottom = sink + size.height,
+                            cornerRadius = CornerRadius(radiusPx),
+                        )
+                    )
+                }
+                clipPath(panelOutline, clipOp = ClipOp.Difference) {
+                    drawShadow()
+                }
+            } else {
+                // Opaque surface: the background drawn in drawContent covers
+                // the shadow's interior exactly, so no clip is needed and
+                // opaque cards render (and cost) exactly as before.
+                drawShadow()
+            }
             translate(left = sink, top = sink) {
                 this@drawWithContent.drawContent()
             }

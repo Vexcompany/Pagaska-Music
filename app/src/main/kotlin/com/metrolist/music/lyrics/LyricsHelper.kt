@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
+import java.io.IOException
 import javax.inject.Inject
 
 private const val MAX_LYRICS_FETCH_MS = 12000L
@@ -67,7 +68,9 @@ constructor(
         }
 
         if (!isNetworkAvailable) {
-            return LyricsWithProvider(LYRICS_NOT_FOUND, PROVIDER_NONE)
+            // Offline is transient: callers must not persist this as a
+            // permanent LYRICS_NOT_FOUND row.
+            return LyricsWithProvider(LYRICS_NOT_FOUND, PROVIDER_NONE, isTransientFailure = true)
         }
 
         val result = withTimeoutOrNull(MAX_LYRICS_FETCH_MS) {
@@ -115,11 +118,32 @@ constructor(
                 }
             }
 
+            // A provider that answered with an ordinary failure (for
+            // example "no lyrics available") is evidence of a genuine
+            // miss. If every enabled provider only timed out/threw, or
+            // failed with a network-shaped exception, the miss may be
+            // transient and must not poison the database permanently.
+            val isTransientFailure =
+                enabledProviders.isEmpty() ||
+                    providerResults.all { (_, providerResult) ->
+                        providerResult == null ||
+                            providerResult.exceptionOrNull()?.let(::isTransientLyricsFailure) == true
+                    }
             Timber.tag("LyricsHelper").w("No lyrics found after checking all providers")
-            LyricsWithProvider(LYRICS_NOT_FOUND, PROVIDER_NONE)
+            LyricsWithProvider(
+                LYRICS_NOT_FOUND,
+                PROVIDER_NONE,
+                isTransientFailure = isTransientFailure,
+            )
         }
 
-        return result ?: LyricsWithProvider(LYRICS_NOT_FOUND, PROVIDER_NONE)
+        // The overall cap expiring is also transient, not proof that the
+        // song has no lyrics.
+        return result ?: LyricsWithProvider(
+            LYRICS_NOT_FOUND,
+            PROVIDER_NONE,
+            isTransientFailure = true,
+        )
     }
 
     suspend fun getAllLyrics(
@@ -232,4 +256,29 @@ data class LyricsResult(
 data class LyricsWithProvider(
     val lyrics: String,
     val provider: String,
+    /**
+     * True when [lyrics] is LYRICS_NOT_FOUND only because the fetch could
+     * not be completed (offline, timeout, or network-shaped provider
+     * failures). Callers must not upsert transient failures: doing so
+     * would make a temporary problem look like a permanent "no lyrics"
+     * result and block every later automatic fetch.
+     */
+    val isTransientFailure: Boolean = false,
 )
+
+private fun isTransientLyricsFailure(error: Throwable): Boolean {
+    var cause: Throwable? = error
+    while (cause != null) {
+        if (cause is IOException) return true
+        val name = cause.javaClass.name
+        if (
+            name.contains("Timeout", ignoreCase = true) ||
+            name.contains("ConnectException", ignoreCase = true) ||
+            name.contains("UnknownHost", ignoreCase = true)
+        ) {
+            return true
+        }
+        cause = cause.cause
+    }
+    return false
+}

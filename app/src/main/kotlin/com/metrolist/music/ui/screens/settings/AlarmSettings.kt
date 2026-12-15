@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +64,7 @@ import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.theme.neoSwitchColors
 import kotlinx.coroutines.Dispatchers
@@ -403,7 +403,7 @@ private fun AlarmEditorDialog(
                                 .padding(vertical = 4.dp)
                                 .neoCard(
                                     surface = if (selected) {
-                                        if (isSystemInDarkTheme()) NeoBrutalismPalette.YellowDark else NeoBrutalismPalette.Yellow
+                                        if (isPagaskaDarkTheme()) NeoBrutalismPalette.YellowDark else NeoBrutalismPalette.Yellow
                                     } else {
                                         null
                                     },

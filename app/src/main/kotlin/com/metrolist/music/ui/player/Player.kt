@@ -155,6 +155,7 @@ import com.metrolist.music.constants.PlayerButtonsStyle
 import com.metrolist.music.constants.PlayerButtonsStyleKey
 import com.metrolist.music.constants.PlayerHorizontalPadding
 import com.metrolist.music.constants.QueuePeekHeight
+import com.metrolist.music.constants.ShowLyricsKey
 import com.metrolist.music.constants.SleepTimerDefaultKey
 import com.metrolist.music.constants.SleepTimerFadeOutKey
 import com.metrolist.music.constants.SleepTimerStopAfterCurrentSongKey
@@ -197,6 +198,7 @@ import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.utils.safeDataStoreEdit
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -237,9 +239,12 @@ fun BottomSheetPlayer(
     val (hideStatusBarOnFullscreen) = rememberPreference(HideStatusBarOnFullscreenKey, false)
     val cropAlbumArt by rememberPreference(CropAlbumArtKey, false)
 
-    var showInlineLyrics by rememberSaveable {
-        mutableStateOf(false)
-    }
+    // ShowLyricsKey is the single source of truth for the lyrics pane:
+    // the toggle writes it, this state reads it back, and MusicService
+    // uses the same preference (together with PagaskaIslandEnabledKey)
+    // to decide whether to fetch lyrics automatically.
+    val (showInlineLyrics, onShowInlineLyricsChange) =
+        rememberPreference(ShowLyricsKey, defaultValue = false)
 
     var isFullScreen by rememberSaveable {
         mutableStateOf(false)
@@ -2154,7 +2159,7 @@ fun BottomSheetPlayer(
                 showInlineLyrics = showInlineLyrics,
                 playerBackground = playerBackground,
                 onToggleLyrics = {
-                    showInlineLyrics = !showInlineLyrics
+                    onShowInlineLyricsChange(!showInlineLyrics)
                 },
             )
         }
@@ -2172,10 +2177,18 @@ fun InlineLyricsView(
     val currentLyrics by playerConnection.currentLyrics.collectAsStateWithLifecycle(initialValue = null)
     val queueWindows by playerConnection.queueWindows.collectAsStateWithLifecycle(initialValue = emptyList())
     val currentWindowIndex by playerConnection.currentWindowIndex.collectAsStateWithLifecycle(initialValue = -1)
-    val lyrics = remember(currentLyrics) { currentLyrics?.lyrics?.trim() }
+    // Room can briefly keep the previous song's entity after a skip.
+    // Never render or treat that stale row as this song's lyrics.
+    val currentLyricsForTrack =
+        remember(currentLyrics, mediaMetadata?.id) {
+            currentLyrics?.takeIf { it.id == mediaMetadata?.id }
+        }
+    val lyrics = remember(currentLyricsForTrack) { currentLyricsForTrack?.lyrics?.trim() }
     val context = LocalContext.current
     val database = LocalDatabase.current
-    val coroutineScope = rememberCoroutineScope()
+    var transientLyricsFailureForId by remember(mediaMetadata?.id) {
+        mutableStateOf<String?>(null)
+    }
 
     var appInForeground by remember {
         mutableStateOf(
@@ -2201,23 +2214,52 @@ fun InlineLyricsView(
             }
         }
 
-    LaunchedEffect(mediaMetadata?.id, currentLyrics) {
-        if (mediaMetadata != null && currentLyrics == null) {
-            delay(500)
-            coroutineScope.launch(Dispatchers.IO) {
-                try {
-                    val entryPoint =
-                        EntryPointAccessors.fromApplication(
-                            context.applicationContext,
-                            com.metrolist.music.di.LyricsHelperEntryPoint::class.java,
-                        )
-                    val lyricsHelper = entryPoint.lyricsHelper()
-                    val fetchedLyricsWithProvider = lyricsHelper.getLyrics(mediaMetadata)
-                    database.query {
-                        upsert(LyricsEntity(mediaMetadata.id, fetchedLyricsWithProvider.lyrics, fetchedLyricsWithProvider.provider))
+    LaunchedEffect(mediaMetadata?.id, currentLyricsForTrack) {
+        val metadata = mediaMetadata ?: return@LaunchedEffect
+        if (currentLyricsForTrack != null) return@LaunchedEffect
+        delay(500)
+        // The fetch is part of this effect, not an inner launch tied to a
+        // remembered scope: disposing/rekeying the pane cancels it cleanly,
+        // and CancellationException is never swallowed as a fetch failure.
+        // One retry covers a transient offline/timeout result; transient
+        // failures are shown for this pane visit but never upserted as a
+        // permanent LYRICS_NOT_FOUND row.
+        repeat(2) { attempt ->
+            try {
+                val fetchedLyricsWithProvider =
+                    withContext(Dispatchers.IO) {
+                        val entryPoint =
+                            EntryPointAccessors.fromApplication(
+                                context.applicationContext,
+                                com.metrolist.music.di.LyricsHelperEntryPoint::class.java,
+                            )
+                        entryPoint.lyricsHelper().getLyrics(metadata)
                     }
-                } catch (e: Exception) {
-                    // Handle error
+                if (!fetchedLyricsWithProvider.isTransientFailure) {
+                    transientLyricsFailureForId = null
+                    database.query {
+                        upsert(
+                            LyricsEntity(
+                                metadata.id,
+                                fetchedLyricsWithProvider.lyrics,
+                                fetchedLyricsWithProvider.provider,
+                            ),
+                        )
+                    }
+                    return@LaunchedEffect
+                }
+                if (attempt == 0) {
+                    delay(1_000)
+                } else {
+                    transientLyricsFailureForId = metadata.id
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (attempt == 0) {
+                    delay(1_000)
+                } else {
+                    transientLyricsFailureForId = metadata.id
                 }
             }
         }
@@ -2231,11 +2273,11 @@ fun InlineLyricsView(
         showLyrics,
         appInForeground,
         mediaMetadata?.id,
-        currentLyrics,
+        currentLyricsForTrack,
     ) {
         if (!showLyrics || !appInForeground || nextMetadata == null) return@LaunchedEffect
         val loadedForCurrent =
-            currentLyrics?.let { lyrics ->
+            currentLyricsForTrack?.let { lyrics ->
                 mediaMetadata == null || lyrics.id == mediaMetadata.id
             } == true
         if (mediaMetadata != null && !loadedForCurrent) return@LaunchedEffect
@@ -2253,9 +2295,13 @@ fun InlineLyricsView(
                     )
                 val lyricsHelper = entryPoint.lyricsHelper()
                 val fetched = lyricsHelper.getLyrics(nextMetadata)
-                database.query {
-                    upsert(LyricsEntity(nextId, fetched.lyrics, fetched.provider))
+                if (!fetched.isTransientFailure) {
+                    database.query {
+                        upsert(LyricsEntity(nextId, fetched.lyrics, fetched.provider))
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
         }
@@ -2269,6 +2315,16 @@ fun InlineLyricsView(
         contentAlignment = Alignment.Center,
     ) {
         when {
+            lyrics == null && transientLyricsFailureForId != null &&
+                transientLyricsFailureForId == mediaMetadata?.id -> {
+                Text(
+                    text = stringResource(R.string.lyrics_not_found),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+
             lyrics == null -> {
                 ContainedLoadingIndicator()
             }
