@@ -44,6 +44,10 @@ fun ExternalPlaylistImportDialog(
     isVisible: Boolean,
     onDismiss: () -> Unit,
     onImported: (String) -> Unit,
+    // Example link shown in the empty field; Pagaska Bridge passes the
+    // service the user picked (Spotify or Apple Music). Display only:
+    // link parsing and matching accept both services either way.
+    placeholderUrl: String = "https://open.spotify.com/playlist/...",
 ) {
     if (!isVisible) return
 
@@ -84,7 +88,7 @@ fun ExternalPlaylistImportDialog(
                     singleLine = true,
                     enabled = !loading && !importing,
                     label = { Text(stringResource(R.string.playlist_link)) },
-                    placeholder = { Text("https://open.spotify.com/playlist/...") },
+                    placeholder = { Text(placeholderUrl) },
                 )
                 Button(
                     onClick = {

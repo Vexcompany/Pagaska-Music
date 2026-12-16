@@ -103,10 +103,13 @@ internal class PagaskaIslandController(
      *   detik, lalu spotnya diisi baris lirik aktif — atau brand
      *   "Pagaska Music" sesekali bila lagu tidak punya lirik) +
      *   animasi equalizer, nol tombol. Tap → [PILL], swipe atas →
-     *   [BALL]. Ini state istirahat bawaan saat musik jalan.
+     *   Sembunyi (hilang sampai lagu berikutnya, kembali sebagai
+     *   [MINI]). Ini state istirahat bawaan saat musik jalan.
      * - [PILL]: pil besar, semua kontrol di sini (seek + transport +
-     *   Bubble + Sembunyi). Bubble → [BALL]; swipe atas / tap luar →
-     *   [MINI] (collapse satu tingkat).
+     *   Bubble + Sembunyi). Bubble → [BALL]; swipe atas → Sembunyi;
+     *   tap luar → [MINI] (collapse satu tingkat). Bola hanya
+     *   dicapai lewat tombol Bubble (keputusan Vex 16 Des: swipe atas
+     *   dari pil kecil/besar langsung sembunyi, tanpa tombol).
      */
     private enum class IslandMode { BALL, MINI, PILL }
 
@@ -130,6 +133,18 @@ internal class PagaskaIslandController(
     // lagu (nama lagu pil kecil dimunculkan lagi). Bertahan melewati
     // removeOverlay() supaya deteksi tetap jalan setelah lockscreen.
     private var lastTrackKey: String? = null
+    // Kunci lagu yang fase namanya sudah pernah dimulai di pil kecil.
+    // Nama transient hanya pengumuman lagu baru (keputusan Vex sesudah
+    // tes HP 16 Des): masuk pil kecil lagi untuk lagu yang sama — dari
+    // pil besar (tap luar), dari bola (tap), kembali dari
+    // lockscreen, Island dinyalakan lagi — langsung baris lirik, tanpa
+    // mengulang fase nama yang membuat lirik hilang sesaat. Lagu
+    // berganti selagi bola/pil besar: penanda masih kunci lagu lama,
+    // jadi masuk pil kecil berikutnya nama tampil sekali seperti biasa.
+    // Sengaja TIDAK dibersihkan removeOverlay() (sama seperti
+    // lastTrackKey) dan tidak dipersist: proses mati = pengumuman
+    // sekali lagi, itu wajar.
+    private var miniTitleShownTrackKey: String? = null
     // Animator teks pil kecil (nama lagu muncul/bergeser hilang dan
     // baris lirik muncul/menyusut): satu animator bersama supaya
     // animasi nama dan lirik tidak pernah bertabrakan di spot yang sama.
@@ -396,12 +411,21 @@ internal class PagaskaIslandController(
         // aktif lagu baru (lihat showMiniTitle/updateMiniLyric). Di
         // mode bola ganti lagu TIDAK memunculkan pil kecil — user
         // eksplisit minimize, jadi cukup cover bola yang ter-update
-        // sampai user tap bola.
+        // sampai user tap bola. Penanda miniTitleShownTrackKey menjaga
+        // fase nama tidak dimulai dua kali untuk lagu yang sama:
+        // showMini() di atas bisa sudah memulainya pada render yang
+        // sama (kembali dari Sembunyi/lockscreen tepat saat lagu
+        // berganti), jadi di sini hanya lagu yang namanya belum pernah
+        // tampil yang memicu showMiniTitle().
         val key = trackKey(item)
         if (key != lastTrackKey) {
             lastTrackKey = key
             observeLyricsForTrack(item.mediaId.takeIf { it.isNotBlank() })
-            if (mode == IslandMode.MINI) showMiniTitle()
+            if (mode == IslandMode.MINI &&
+                (MINI_TITLE_ALWAYS_VISIBLE || miniTitleShownTrackKey != key)
+            ) {
+                showMiniTitle()
+            }
         } else if (lyricsJob?.isActive != true && (item.mediaId.isNotBlank() || lyricsTrackId == null)) {
             // Island dinyalakan lagi di tengah lagu yang sama, atau job
             // observasi sebelumnya berakhir karena error flow: mulai lagi
@@ -483,7 +507,8 @@ internal class PagaskaIslandController(
         // diisi baris lirik aktif, atau brand "Pagaska Music" sesekali
         // bila lagu tidak punya lirik) + equalizer. NOL tombol di
         // sini; semua kontrol ada di pil besar. Tap -> pil besar,
-        // swipe ke atas -> bola. Tidak di-drag.
+        // swipe ke atas -> Sembunyi sampai lagu berikutnya. Tidak
+        // di-drag.
         val mini = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -692,8 +717,8 @@ internal class PagaskaIslandController(
         // di island_x/island_y). Listener ini hanya menerima sentuhan yang
         // jatuh langsung di pil (judul/artis/padding); tombol dan SeekBar
         // adalah child yang mengonsumsi sentuhannya sendiri, jadi drag
-        // tidak mengganggu kontrol. Swipe ke atas pada pil besar collapse
-        // satu tingkat jadi pil kecil (lihat handlePillDrag).
+        // tidak mengganggu kontrol. Swipe ke atas pada pil besar ->
+        // Sembunyi sampai lagu berikutnya (lihat handlePillDrag).
         card.setOnTouchListener { _, event -> handlePillDrag(event) }
 
         // Aksesibilitas (TalkBack): OnTouchListener yang mengembalikan
@@ -746,7 +771,7 @@ internal class PagaskaIslandController(
 
     /**
      * Ke pil kecil (state istirahat): dari bola (tap), atau collapse
-     * satu tingkat dari pil besar (swipe atas / tap luar / TalkBack).
+     * satu tingkat dari pil besar (tap luar / TalkBack).
      */
     private fun goToMini() {
         mode = IslandMode.MINI
@@ -765,14 +790,19 @@ internal class PagaskaIslandController(
     }
 
     /**
-     * Opsi paling aman untuk tombol tutup (X): Island hanya disembunyikan
-     * sampai lagu berikutnya. Musik sengaja TIDAK dijeda/dihentikan dan
-     * setting Island (PagaskaIslandEnabledKey) TIDAK dimatikan — hanya
-     * overlay yang dilepas dan kunci lagu saat ini disimpan. render()
-     * menampilkan Island lagi begitu lagu berganti (kunci tidak cocok).
+     * Sembunyi: tombol Sembunyi di pil besar, atau swipe ke atas dari
+     * pil kecil/pil besar (keputusan Vex 16 Des — satu usapan, tanpa
+     * perlu membuka pil besar dan menekan tombol). Island hanya
+     * disembunyikan sampai lagu berikutnya. Musik sengaja TIDAK
+     * dijeda/dihentikan dan setting Island (PagaskaIslandEnabledKey)
+     * TIDAK dimatikan — hanya overlay yang dilepas dan kunci lagu saat
+     * ini disimpan. render() menampilkan Island lagi begitu lagu
+     * berganti (kunci tidak cocok), sebagai pil kecil dengan fase nama
+     * lagu baru seperti biasa.
      */
     private fun hideIslandUntilNextTrack() {
         val item = player?.currentMediaItem ?: return
+        root?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         // Kembali di lagu berikutnya sebagai pil kecil (state
         // istirahat), bukan bola dan bukan langsung pil besar.
         mode = IslandMode.MINI
@@ -918,9 +948,20 @@ internal class PagaskaIslandController(
         miniView?.visibility = View.VISIBLE
         if (transition) {
             miniView?.let { animateModeIn(it, anchorTop = true) }
-            // Masuk mode pil kecil: nama lagu muncul transient lalu
-            // bergeser masuk ke cover dan hilang (lihat showMiniTitle).
-            showMiniTitle()
+            // Masuk mode pil kecil: nama lagu hanya muncul transient
+            // bila lagu ini belum pernah diumumkan (lagu baru mulai/
+            // berganti selagi bola/pil besar/Sembunyi). Lagu yang sama
+            // yang namanya sudah pernah tampil langsung kembali ke
+            // baris lirik aktif, tanpa fase nama yang mengusir lirik
+            // sesaat (keluhan Vex dari tes HP 16 Des).
+            val key = player?.currentMediaItem?.let { trackKey(it) }
+            if (!MINI_TITLE_ALWAYS_VISIBLE && key != null &&
+                key == miniTitleShownTrackKey
+            ) {
+                resumeMiniLyricPhase()
+            } else {
+                showMiniTitle()
+            }
         }
         positionMiniPill()
         updateEqualizer()
@@ -960,19 +1001,26 @@ internal class PagaskaIslandController(
 
     /**
      * Nama lagu pil kecil bersifat transient (keputusan Vex): muncul
-     * saat lagu mulai/ganti atau saat masuk mode pil kecil, tampil
-     * selama [MINI_TITLE_VISIBLE_MS], lalu bergeser masuk ke arah
-     * cover art dan menghilang ke daerah cover (bukan fade di
-     * tempat). Sesudah itu spot yang sama diisi baris lirik aktif
-     * (lihat updateMiniLyric) sampai lagu berikutnya memunculkan
-     * nama lagi.
+     * SEKALI per lagu, saat lagu mulai/berganti — atau, bila lagu
+     * berganti selagi bola/pil besar/Sembunyi, saat pertama masuk pil
+     * kecil sesudahnya. Tampil selama [MINI_TITLE_VISIBLE_MS], lalu
+     * bergeser masuk ke arah cover art dan menghilang ke daerah cover
+     * (bukan fade di tempat). Sesudah itu spot yang sama diisi baris
+     * lirik aktif (lihat updateMiniLyric) sampai lagu berikutnya
+     * memunculkan nama lagi. Masuk pil kecil lagi untuk lagu yang sama
+     * tidak mengulang fase ini (lihat resumeMiniLyricPhase).
      */
     private fun showMiniTitle() {
         val title = miniTitleView ?: return
+        // Tandai sejak fase dimulai, bukan sesudah nama hilang: bila
+        // user pindah ke pil besar/bola di tengah fase nama lalu
+        // kembali, nama lagu ini sudah pernah tampil, jadi langsung
+        // lirik. Kunci dibaca dari item player terkini — render()
+        // memanggil showMini() sebelum lastTrackKey diperbarui.
+        player?.currentMediaItem?.let { miniTitleShownTrackKey = trackKey(it) }
         cancelMiniTextAnimations()
-        // Fase nama baru (ganti lagu / masuk pil kecil): brand lagu
-        // tanpa lirik boleh muncul lagi sebagai kemunculan pertama
-        // sesudah nama bergeser hilang.
+        // Fase nama lagu baru: brand lagu tanpa lirik boleh muncul
+        // lagi sebagai kemunculan pertama sesudah nama bergeser hilang.
         brandShownSinceTitleDone = false
         // Fase nama lagu mengambil spot teks pil kecil; baris lirik
         // menunggu sampai nama bergeser hilang (onMiniTitleDone).
@@ -996,6 +1044,28 @@ internal class PagaskaIslandController(
         // MINI_TITLE_ALWAYS_VISIBLE: nama tidak pernah pergi, jadi
         // spot teks tidak pernah bebas untuk lirik (miniTitleDone
         // tetap false) — pilihan sadar, lihat PATCHES.md.
+    }
+
+    /**
+     * Masuk pil kecil untuk lagu yang namanya sudah pernah tampil:
+     * lewati fase nama, spot teks langsung untuk baris lirik aktif
+     * (atau brand sesekali pada lagu tanpa lirik). Brand tidak dipicu
+     * seketika di luar siklusnya — brandShownSinceTitleDone sengaja
+     * tidak direset di sini, jadi maybeStartBrandCycle() di
+     * onMiniTitleDone() melanjutkan siklus yang ada: kemunculan
+     * pertama yang memang belum sempat tampil boleh langsung, yang
+     * sudah pernah tampil menunggu jeda pengulangan seperti biasa.
+     */
+    private fun resumeMiniLyricPhase() {
+        cancelMiniTextAnimations()
+        miniTitleView?.visibility = View.GONE
+        // Paksa evaluasi baris lirik dari nol: teks lirik yang
+        // tertinggal di view bisa basi (lagu jalan terus selagi pil
+        // besar/bola), dan menyembunyikannya dulu membuat baris aktif
+        // masuk dari arah cover seperti kemunculan biasa.
+        hideMiniLyric(animate = false)
+        currentLyricIndex = -2
+        onMiniTitleDone()
     }
 
     /**
@@ -1239,10 +1309,11 @@ internal class PagaskaIslandController(
     private fun cancelMiniTextAnimations() {
         mainHandler.removeCallbacks(miniTitleFadeRunnable)
         // Siklus brand ikut dibatalkan: fungsi ini dipanggil saat
-        // meninggalkan pil kecil (bola/pil besar/overlay dilepas)
-        // dan saat fase nama dimulai ulang (ganti lagu / masuk pil
-        // kecil), jadi tidak ada kemunculan brand yang tertinggal
-        // terjadwal di mode lain.
+        // meninggalkan pil kecil (bola/pil besar/overlay dilepas),
+        // saat fase nama lagu baru dimulai, dan saat masuk pil kecil
+        // langsung ke lirik (resumeMiniLyricPhase, yang sesudahnya
+        // menjadwal ulang siklus brand), jadi tidak ada kemunculan
+        // brand yang tertinggal terjadwal di mode lain.
         cancelBrandCycle()
         // Listener dilepas sebelum cancel supaya onAnimationEnd
         // (yang memicu onMiniTitleDone) tidak ikut terpanggil saat
@@ -1546,9 +1617,11 @@ internal class PagaskaIslandController(
 
     /**
      * Sentuhan pil kecil: tap -> pil besar; swipe ke atas yang jelas
-     * -> bola. Pil kecil tidak di-drag (nempel atas-tengah seperti
-     * dynamic island referensi), jadi tidak ada reposisi di sini.
-     * Gerakan lain (swipe bawah/samping) tidak melakukan apa-apa.
+     * -> Sembunyi sampai lagu berikutnya. Pil kecil tidak di-drag
+     * (nempel atas-tengah seperti dynamic island referensi), jadi
+     * tidak ada reposisi di sini dan swipe tidak bertabrakan dengan
+     * drag. Gerakan lain (swipe bawah/samping) tidak melakukan
+     * apa-apa.
      */
     private fun handleMiniTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -1562,7 +1635,7 @@ internal class PagaskaIslandController(
                 val dy = (event.rawY - miniStartY).roundToInt()
                 val slop = ViewConfiguration.get(context).scaledTouchSlop
                 when {
-                    dy < -dp(48) && abs(dy) > abs(dx) * 1.2f -> goToBall()
+                    dy < -dp(48) && abs(dy) > abs(dx) * 1.2f -> hideIslandUntilNextTrack()
                     abs(dx) <= slop && abs(dy) <= slop -> goToPill()
                 }
                 return true
@@ -1708,13 +1781,14 @@ internal class PagaskaIslandController(
      * posisi tersimpan ke island_x/island_y saat drag selesai.
      * Bedanya dengan bola: pil tidak snap ke tepi kiri/kanan saat
      * dilepas (tetap di tempat dijatuhkan). Swipe ke atas yang jelas
-     * (perpindahan vertikal melewati ambang dan dominan vertikal)
-     * collapse satu tingkat jadi pil kecil alih-alih memindah pil —
-     * konsekuensinya, menyeret pil jauh ke atas untuk reposisi akan
-     * collapse; reposisi ke atas dilakukan dengan drag pendek
-     * bertahap. Tap tanpa drag pada pil tidak melakukan apa-apa
-     * (collapse lewat tombol Bubble ke bola, swipe atas / tap di
-     * luar ke pil kecil).
+     * (perpindahan vertikal melewati ambang 48dp dan dominan
+     * vertikal) Sembunyi sampai lagu berikutnya alih-alih memindah
+     * pil — konsekuensinya, menyeret pil jauh ke atas untuk reposisi
+     * akan menyembunyikan Island; reposisi ke atas dilakukan dengan
+     * drag pendek bertahap (di bawah ambang per usapan), drag
+     * menyamping/bawah bebas. Tap tanpa drag pada pil tidak melakukan
+     * apa-apa (bola lewat tombol Bubble, pil kecil lewat tap di
+     * luar).
      * Lebar/tinggi yang dipakai adalah window (shell) karena params.x/y
      * mengatur posisi window, bukan pil di dalamnya.
      */
@@ -1766,9 +1840,9 @@ internal class PagaskaIslandController(
                     if (event.actionMasked == MotionEvent.ACTION_UP &&
                         dy < -dp(48) && abs(dy) > abs(dx) * 1.2f
                     ) {
-                        // Swipe ke atas: collapse satu tingkat jadi pil
-                        // kecil, posisi pil besar tidak disimpan.
-                        goToMini()
+                        // Swipe ke atas: Sembunyi sampai lagu
+                        // berikutnya, posisi pil besar tidak disimpan.
+                        hideIslandUntilNextTrack()
                     } else if (event.actionMasked == MotionEvent.ACTION_UP) {
                         // Simpan hanya saat drag selesai (bukan tiap MOVE,
                         // seperti bubble) — dan hanya di ACTION_UP, bukan
@@ -1791,8 +1865,8 @@ internal class PagaskaIslandController(
                     }
                 }
                 // Tap tanpa drag pada pil besar: tidak ada aksi (lihat
-                // doc di atas); collapse lewat tombol Bubble ke bola,
-                // swipe atas / tap di luar ke pil kecil.
+                // doc di atas); bola lewat tombol Bubble, pil kecil
+                // lewat tap di luar, Sembunyi lewat swipe atas.
                 pillDragging = false
                 return true
             }
