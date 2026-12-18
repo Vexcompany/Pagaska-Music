@@ -62,8 +62,8 @@ object BridgeFileImporter {
     private val M3U_EXTENSIONS = setOf("m3u", "m3u8", "txt", "text")
 
     /**
-     * Read a picked file with a hard byte cap. The picker is opened with
-     * */* (MIME types for .m3u/.csv are unreliable across file managers),
+     * Read a picked file with a hard byte cap. The picker accepts any
+     * MIME type (types for .m3u/.csv are unreliable across file managers),
      * so the extension is checked here instead; a file with no extension
      * is still tried, a clearly wrong one (.mp3, .jpg, ...) is refused.
      */

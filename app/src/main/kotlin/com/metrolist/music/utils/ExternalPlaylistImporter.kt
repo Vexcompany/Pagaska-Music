@@ -654,8 +654,9 @@ object PlaylistTrackMatcher {
     internal fun scoreCandidate(entry: PlaylistImportEntry, song: SongItem): Double {
         val titleScore = tokenSimilarity(entry.title, song.title)
         val artistScore = artistSimilarity(entry.artist, song)
-        val durationScore = if (entry.durationSeconds != null && song.duration != null) {
-            val difference = kotlin.math.abs(entry.durationSeconds - song.duration)
+        val songDuration = song.duration
+        val durationScore = if (entry.durationSeconds != null && songDuration != null) {
+            val difference = kotlin.math.abs(entry.durationSeconds - songDuration)
             when {
                 difference <= 3 -> 0.12
                 difference <= 8 -> 0.07
@@ -677,8 +678,9 @@ object PlaylistTrackMatcher {
         val base = weighted + durationScore - versionPenalty
         // Album only breaks ties between close candidates; it never lifts a
         // below-threshold candidate over the bar on its own.
-        val albumBonus = if (entry.album.isNotBlank() && song.album != null) {
-            tokenSimilarity(entry.album, song.album.name) * 0.05
+        val songAlbum = song.album
+        val albumBonus = if (entry.album.isNotBlank() && songAlbum != null) {
+            tokenSimilarity(entry.album, songAlbum.name) * 0.05
         } else {
             0.0
         }

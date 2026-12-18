@@ -124,6 +124,7 @@ object PlaylistImportParser {
         val candidates = listOf(',', ';', '\t')
         val counts = candidates.associateWith { 0 }.toMutableMap()
         var quoted = false
+        var cellEmpty = true
         var linesSeen = 0
         val content = input.removePrefix("\uFEFF")
         var i = 0
@@ -133,9 +134,19 @@ object PlaylistImportParser {
                 c == '"' && quoted && i + 1 < content.length && content[i + 1] == '"' -> i++
                 // A quote only opens a quoted cell at the cell start, so an
                 // unquoted title like 12" Remix cannot swallow the file.
-                c == '"' && (quoted || cell.isEmpty()) -> quoted = !quoted
-                !quoted && c in counts -> counts[c] = counts.getValue(c) + 1
-                !quoted && c == '\n' -> linesSeen++
+                c == '"' && (quoted || cellEmpty) -> {
+                    quoted = !quoted
+                    cellEmpty = false
+                }
+                !quoted && c in counts -> {
+                    counts[c] = counts.getValue(c) + 1
+                    cellEmpty = true
+                }
+                !quoted && c == '\n' -> {
+                    linesSeen++
+                    cellEmpty = true
+                }
+                else -> cellEmpty = false
             }
             i++
         }
