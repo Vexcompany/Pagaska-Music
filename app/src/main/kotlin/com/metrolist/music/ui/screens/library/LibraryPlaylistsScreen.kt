@@ -82,9 +82,13 @@ import com.metrolist.music.ui.component.LibrarySearchHeader
 import com.metrolist.music.ui.component.LibraryPlaylistGridItem
 import com.metrolist.music.ui.component.LibraryPlaylistListItem
 import com.metrolist.music.ui.component.LocalMenuState
+import com.metrolist.music.ui.component.PagaskaBridgeCard
+import com.metrolist.music.ui.component.PagaskaBridgeSourceDialog
+import com.metrolist.music.ui.component.PlaylistFileImportHost
 import com.metrolist.music.ui.component.PlaylistGridItem
 import com.metrolist.music.ui.component.PlaylistListItem
 import com.metrolist.music.ui.component.SortHeader
+import com.metrolist.music.ui.component.rememberPlaylistFileImportState
 import com.metrolist.music.extensions.matchesNormalizedQuery
 import com.metrolist.music.extensions.normalizeForSearch
 import com.metrolist.music.utils.rememberEnumPreference
@@ -317,6 +321,11 @@ fun LibraryPlaylistsScreen(
 
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
     var showExternalPlaylistImportDialog by rememberSaveable { mutableStateOf(false) }
+    var showBridgeSourceDialog by rememberSaveable { mutableStateOf(false) }
+    var externalImportPlaceholderUrl by rememberSaveable {
+        mutableStateOf("https://open.spotify.com/playlist/...")
+    }
+    val playlistFileImportState = rememberPlaylistFileImportState()
 
     if (showCreatePlaylistDialog) {
         CreatePlaylistDialog(
@@ -330,9 +339,39 @@ fun LibraryPlaylistsScreen(
         )
     }
 
+    // Pagaska Bridge: labeled entry point for importing playlists from
+    // other music apps. The flows behind it already existed but were
+    // undiscoverable (unlabeled header icon here, CSV/M3U buried in
+    // Settings > Backup & restore).
+    PagaskaBridgeSourceDialog(
+        isVisible = showBridgeSourceDialog,
+        onDismiss = { showBridgeSourceDialog = false },
+        onSpotify = {
+            showBridgeSourceDialog = false
+            externalImportPlaceholderUrl = "https://open.spotify.com/playlist/..."
+            showExternalPlaylistImportDialog = true
+        },
+        onAppleMusic = {
+            showBridgeSourceDialog = false
+            externalImportPlaceholderUrl = "https://music.apple.com/playlist/..."
+            showExternalPlaylistImportDialog = true
+        },
+        onCsvFile = {
+            showBridgeSourceDialog = false
+            playlistFileImportState.importCsvFile()
+        },
+        onM3uFile = {
+            showBridgeSourceDialog = false
+            playlistFileImportState.importM3uFile()
+        },
+    )
+
+    PlaylistFileImportHost(state = playlistFileImportState)
+
     if (showExternalPlaylistImportDialog) {
         ExternalPlaylistImportDialog(
             isVisible = true,
+            placeholderUrl = externalImportPlaceholderUrl,
             onDismiss = { showExternalPlaylistImportDialog = false },
             onImported = { playlistId ->
                 showExternalPlaylistImportDialog = false
@@ -379,16 +418,6 @@ fun LibraryPlaylistsScreen(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.secondary,
             )
-
-            IconButton(
-                onClick = { showExternalPlaylistImportDialog = true },
-                modifier = Modifier.padding(start = 8.dp).size(40.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.playlist_add),
-                    contentDescription = stringResource(R.string.import_external_playlist),
-                )
-            }
 
             IconButton(
                 onClick = { isSearchActive = true },
@@ -446,6 +475,18 @@ fun LibraryPlaylistsScreen(
                         contentType = CONTENT_TYPE_HEADER,
                     ) {
                         headerContent()
+                    }
+
+                    if (searchQuery.isBlank()) {
+                        item(
+                            key = "pagaska_bridge",
+                            contentType = CONTENT_TYPE_HEADER,
+                        ) {
+                            PagaskaBridgeCard(
+                                onClick = { showBridgeSourceDialog = true },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
                     }
 
                     if (visibleResults.isEmpty()) {
@@ -514,6 +555,19 @@ fun LibraryPlaylistsScreen(
                         contentType = CONTENT_TYPE_HEADER,
                     ) {
                         headerContent()
+                    }
+
+                    if (searchQuery.isBlank()) {
+                        item(
+                            key = "pagaska_bridge",
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = CONTENT_TYPE_HEADER,
+                        ) {
+                            PagaskaBridgeCard(
+                                onClick = { showBridgeSourceDialog = true },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
                     }
 
                     if (visibleResults.isEmpty()) {

@@ -1040,4 +1040,12 @@
     <string name="external_playlist_more_tracks">And %1$d more tracks…</string>
     <string name="import_matched_tracks">Import %1$d matched tracks</string>
     <string name="external_playlist_import_failed">Could not import this playlist</string>
+    <string name="pagaska_bridge" translatable="false">Pagaska Bridge</string>
+    <string name="pagaska_bridge_subtitle">Import playlists from other music apps</string>
+    <string name="pagaska_bridge_spotify">Spotify playlist</string>
+    <string name="pagaska_bridge_apple_music">Apple Music playlist</string>
+    <string name="pagaska_bridge_csv_file">CSV file</string>
+    <string name="pagaska_bridge_m3u_file">M3U file</string>
+    <string name="pagaska_bridge_public_link">Paste a public playlist link</string>
+    <string name="pagaska_bridge_file_description">Pick a playlist file from storage</string>
 </resources>
