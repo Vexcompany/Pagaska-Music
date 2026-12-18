@@ -98,6 +98,9 @@ val LyricsLockScreenKey = booleanPreferencesKey("lyricsLockScreen")
 /** One-time flag: stale pre-PR #27 Kugou lyrics rows have been invalidated once. Versioned (V1) so a future invalidation round can add a V2 key. */
 val LyricsCacheInvalidationV1Key = booleanPreferencesKey("lyricsCacheInvalidationV1Done")
 
+/** One-time flag: LYRICS_NOT_FOUND rows written before the "Artist - Title" split-retry in LyricsHelper have been invalidated once, so songs that failed only because the uploader channel was read as the artist are fetched again with the improved search. */
+val LyricsCacheInvalidationV2Key = booleanPreferencesKey("lyricsCacheInvalidationV2Done")
+
 val HideExplicitKey = booleanPreferencesKey("hideExplicit")
 val HideVideoSongsKey = booleanPreferencesKey("hideVideoSongs")
 val HideYoutubeShortsKey = booleanPreferencesKey("hideYoutubeShorts")
@@ -460,6 +463,8 @@ val PlayerButtonsStyleKey = stringPreferencesKey("player_buttons_style")
 val PlayerBackgroundStyleKey = stringPreferencesKey("playerBackgroundStyle")
 val ShowLyricsKey = booleanPreferencesKey("showLyrics")
 val LyricsTextPositionKey = stringPreferencesKey("lyricsTextPosition")
+// Last background source chosen in the share-lyrics image dialog (cover/photo/camera).
+val LyricsShareBackgroundSourceKey = stringPreferencesKey("lyricsShareBackgroundSource")
 val LyricsClickKey = booleanPreferencesKey("lyricsClick")
 val LyricsScrollKey = booleanPreferencesKey("lyricsScrollKey")
 val HideStatusBarOnFullscreenKey = booleanPreferencesKey("hideStatusBarOnFullscreen")

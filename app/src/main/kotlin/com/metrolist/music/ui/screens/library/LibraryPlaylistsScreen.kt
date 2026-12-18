@@ -366,7 +366,10 @@ fun LibraryPlaylistsScreen(
         },
     )
 
-    PlaylistFileImportHost(state = playlistFileImportState)
+    PlaylistFileImportHost(
+        state = playlistFileImportState,
+        onImported = { playlistId -> navController.navigate("local_playlist/$playlistId") },
+    )
 
     if (showExternalPlaylistImportDialog) {
         ExternalPlaylistImportDialog(

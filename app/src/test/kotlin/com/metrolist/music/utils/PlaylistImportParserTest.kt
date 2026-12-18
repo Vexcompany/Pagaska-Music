@@ -138,4 +138,150 @@ class PlaylistImportParserTest {
         assertEquals(1, entries.size)
         assertEquals("abcdefghijk", entries[0].sourceId)
     }
+
+    @Test
+    fun `csv semicolon delimiter with bom parses as columns`() {
+        val input = "\uFEFFTitle;Artist;Album\nSong One;Artist A;Record\nSong, Two;Artist B;Other"
+        assertEquals(';', PlaylistImportParser.detectCsvDelimiter(input))
+        val mapping = PlaylistImportParser.inferCsvColumnMapping(
+            PlaylistImportParser.parseCsvDocument(input).headers,
+        )
+        val entries = PlaylistImportParser.csvToEntries(input, hasHeader = true, mapping = mapping)
+        assertEquals(listOf("Song One", "Song, Two"), entries.map { it.title })
+        assertEquals(listOf("Artist A", "Artist B"), entries.map { it.artist })
+    }
+
+    @Test
+    fun `csv tab delimiter parses as columns`() {
+        val input = "Title\tArtist\nSong\tPerformer"
+        assertEquals('\t', PlaylistImportParser.detectCsvDelimiter(input))
+        val entries = PlaylistImportParser.csvToEntries(
+            input, hasHeader = true, titleColumn = 0, artistColumn = 1,
+        )
+        assertEquals("Song", entries.single().title)
+        assertEquals("Performer", entries.single().artist)
+    }
+
+    @Test
+    fun `csv quoted multiline cell stays one row`() {
+        val input = "Title,Artist\n\"Song\n(Part Two)\",Artist A\nNext,Artist B"
+        val entries = PlaylistImportParser.csvToEntries(
+            input, hasHeader = true, titleColumn = 0, artistColumn = 1,
+        )
+        assertEquals(2, entries.size)
+        assertEquals("Song\n(Part Two)", entries[0].title)
+        assertEquals("Next", entries[1].title)
+        assertEquals(listOf(0, 1), entries.map { it.sourceIndex })
+    }
+
+    @Test
+    fun `pagaska own csv export infers mapping and video id`() {
+        val input = "Title,Artist,Album,YouTube Video ID\nMembasuh,Hindia,Menari dengan Bayangan,BvEbvBHwgfE"
+        val headers = PlaylistImportParser.parseCsvDocument(input).headers
+        assertEquals(true, PlaylistImportParser.looksLikeCsvHeader(headers))
+        val mapping = PlaylistImportParser.inferCsvColumnMapping(headers)
+        assertEquals(0, mapping.titleColumn)
+        assertEquals(1, mapping.artistColumn)
+        assertEquals(2, mapping.albumColumn)
+        assertEquals(3, mapping.urlColumn)
+        val entry = PlaylistImportParser.csvToEntries(input, hasHeader = true, mapping = mapping).single()
+        assertEquals("BvEbvBHwgfE", entry.videoId)
+        assertEquals("Hindia", entry.artist)
+    }
+
+    @Test
+    fun `exportify style headers infer title artist album duration isrc`() {
+        val headers = listOf(
+            "Track Name", "Artist Name(s)", "Album Name", "Duration (ms)", "ISRC", "Spotify Track Id",
+        )
+        val mapping = PlaylistImportParser.inferCsvColumnMapping(headers)
+        assertEquals(0, mapping.titleColumn)
+        assertEquals(1, mapping.artistColumn)
+        assertEquals(2, mapping.albumColumn)
+        assertEquals(3, mapping.durationColumn)
+        assertEquals(true, mapping.durationInMs)
+        assertEquals(4, mapping.isrcColumn)
+        // A Spotify track id is not a YouTube link.
+        assertEquals(-1, mapping.urlColumn)
+        val input = headers.joinToString(",") + "\nSong,Artist,Record,225000,IDXXX1234567,spotifyid"
+        val entry = PlaylistImportParser.csvToEntries(input, hasHeader = true, mapping = mapping).single()
+        assertEquals(225L, entry.durationSeconds)
+        assertEquals("IDXXX1234567", entry.isrc)
+        assertNull(entry.videoId)
+    }
+
+    @Test
+    fun `album name header does not steal title column`() {
+        val mapping = PlaylistImportParser.inferCsvColumnMapping(
+            listOf("Album Name", "Track Name", "Artist Name"),
+        )
+        assertEquals(1, mapping.titleColumn)
+        assertEquals(2, mapping.artistColumn)
+        assertEquals(0, mapping.albumColumn)
+    }
+
+    @Test
+    fun `csv pagaska share link extracts video id`() {
+        val entries = PlaylistImportParser.csvToEntries(
+            "Title,Artist,URL\nSong,A,https://music.pagaska.my.id/song/BvEbvBHwgfE",
+            hasHeader = true, titleColumn = 0, artistColumn = 1, urlColumn = 2,
+        )
+        assertEquals("BvEbvBHwgfE", entries.single().videoId)
+    }
+
+    @Test
+    fun `empty and header only files produce no entries`() {
+        assertEquals(emptyList<PlaylistImportEntry>(), PlaylistImportParser.parseM3u(""))
+        assertEquals(emptyList<PlaylistImportEntry>(), PlaylistImportParser.parseM3u("\uFEFF\n\n"))
+        assertEquals(
+            emptyList<List<String>>(),
+            PlaylistImportParser.parseCsv(""),
+        )
+        val headerOnly = PlaylistImportParser.csvToEntries(
+            "Title,Artist\n", hasHeader = true, titleColumn = 0, artistColumn = 1,
+        )
+        assertEquals(emptyList<PlaylistImportEntry>(), headerOnly)
+    }
+
+    @Test
+    fun `m3u bom plain urls and local paths`() {
+        val entries = PlaylistImportParser.parseM3u(
+            "\uFEFF\nhttps://youtu.be/abcdefghijk\n/music/Artist - Local Song.mp3\n",
+        )
+        assertEquals(2, entries.size)
+        assertEquals("abcdefghijk", entries[0].videoId)
+        assertEquals("Artist - Local Song", entries[1].title)
+        assertNull(entries[1].videoId)
+    }
+
+    @Test
+    fun `m3u ytm marker carries video id and duration`() {
+        val entries = PlaylistImportParser.parseM3u(
+            "#EXTM3U\n#EXTINF:371,Hindia - Membasuh\n#YTM:BvEbvBHwgfE\n",
+        )
+        val entry = entries.single()
+        assertEquals("Membasuh", entry.title)
+        assertEquals("Hindia", entry.artist)
+        assertEquals(371L, entry.durationSeconds)
+        assertEquals("BvEbvBHwgfE", entry.videoId)
+    }
+
+    @Test
+    fun `overlong youtube token is not truncated into a video id`() {
+        val entries = PlaylistImportParser.csvToEntries(
+            "Title,Artist,URL\nSong,A,https://youtube.com/watch?v=abcdefghijkl",
+            hasHeader = true, titleColumn = 0, artistColumn = 1, urlColumn = 2,
+        )
+        assertNull(entries.single().videoId)
+    }
+
+    @Test
+    fun `unquoted inch mark in title does not swallow the file`() {
+        val entries = PlaylistImportParser.csvToEntries(
+            "Title,Artist\n12\" Remix,Artist A\nNext,Artist B",
+            hasHeader = true, titleColumn = 0, artistColumn = 1,
+        )
+        assertEquals(2, entries.size)
+        assertEquals("Next", entries[1].title)
+    }
 }

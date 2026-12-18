@@ -1048,4 +1048,67 @@
     <string name="pagaska_bridge_m3u_file">M3U file</string>
     <string name="pagaska_bridge_public_link">Paste a public playlist link</string>
     <string name="pagaska_bridge_file_description">Pick a playlist file from storage</string>
+    <string name="pagaska_bridge_fetch_playlist">Fetch playlist</string>
+    <string name="pagaska_bridge_playlist_name">Playlist name</string>
+    <string name="pagaska_bridge_source_tracks">%1$d tracks found</string>
+    <string name="pagaska_bridge_match_tracks">Match %1$d tracks</string>
+    <string name="pagaska_bridge_truncated_of_total">Only the first %1$d of %2$d tracks are imported in this session.</string>
+    <string name="pagaska_bridge_truncated_session">Only the first %1$d tracks are imported in this session.</string>
+    <string name="pagaska_bridge_failed_tracks">Not imported</string>
+    <string name="pagaska_bridge_retry_failed">Retry %1$d failed</string>
+    <string name="pagaska_bridge_cancel_import">Cancel import</string>
+    <string name="pagaska_bridge_import_cancelled">Import cancelled. No playlist was created.</string>
+    <string name="pagaska_bridge_import_done">Imported %1$d of %2$d tracks.</string>
+    <string name="pagaska_bridge_manifest_failed">The playlist was saved, but its playlist.json record could not be written.</string>
+    <string name="pagaska_bridge_export_manifest">Export playlist.json</string>
+    <string name="pagaska_bridge_share_manifest">Share playlist.json</string>
+    <string name="pagaska_bridge_save_manifest">Save playlist.json</string>
+    <string name="pagaska_bridge_open_playlist">Open playlist</string>
+    <string name="pagaska_bridge_close">Close</string>
+    <string name="pagaska_bridge_status_not_found">Not found on YouTube Music</string>
+    <string name="pagaska_bridge_status_below_threshold">No confident match</string>
+    <string name="pagaska_bridge_status_ambiguous">Ambiguous match, skipped</string>
+    <string name="pagaska_bridge_status_network">Network error</string>
+    <string name="pagaska_bridge_status_rate_limited">Rate limited</string>
+    <string name="pagaska_bridge_status_timeout">Timed out</string>
+    <string name="pagaska_bridge_status_duplicate">Duplicate in this import, skipped</string>
+    <string name="pagaska_bridge_destination">Import to</string>
+    <string name="pagaska_bridge_destination_new_playlist">New playlist</string>
+    <string name="pagaska_bridge_destination_liked_description">Songs already liked stay liked</string>
+    <string name="pagaska_bridge_reading_file">Reading file…</string>
+    <string name="pagaska_bridge_file_empty">This file is empty.</string>
+    <string name="pagaska_bridge_file_too_large">This file is too large to import (over 10 MB).</string>
+    <string name="pagaska_bridge_file_unsupported">This file type is not supported for playlist import.</string>
+    <string name="pagaska_bridge_file_unreadable">This file could not be read.</string>
+    <string name="pagaska_bridge_file_no_tracks">No tracks were found in this file.</string>
+    <string name="pagaska_bridge_csv_preview_rows">Preview · %1$d tracks in file</string>
+    <string name="pagaska_bridge_csv_mapping_invalid">Each field needs its own column.</string>
+    <string name="pagaska_bridge_album_column">Album column (optional)</string>
+    <string name="pagaska_bridge_file_too_many_columns">This file has too many columns to import.</string>
+    <string name="pagaska_bridge_liked_done">%1$d of %2$d tracks are in Liked Songs (%3$d newly liked).</string>
+    <string name="lyrics_unavailable">Lyrics unavailable</string>
+    <string name="lyrics_unavailable_brand" translatable="false">Pagaska Music</string>
+    <string name="search_pagaska_music">Search Pagaska Music…</string>
+    <string name="search_source_library">Library</string>
+    <string name="search_source_pagaska" translatable="false">Pagaska Music</string>
+    <string name="search_mode_library">Search mode: Library</string>
+    <string name="search_mode_pagaska">Search mode: Pagaska Music</string>
+    <string name="share_lyrics_background_source">Background</string>
+    <string name="share_lyrics_source_cover">Song cover</string>
+    <string name="share_lyrics_source_photo">Your photo</string>
+    <string name="share_lyrics_source_camera">Camera</string>
+    <string name="share_lyrics_choose_photo">Choose photo</string>
+    <string name="share_lyrics_take_photo">Take photo</string>
+    <string name="share_lyrics_change_photo">Change photo</string>
+    <string name="share_lyrics_photo_hint">Drag to move, pinch to zoom</string>
+    <string name="share_lyrics_rotate_photo">Rotate photo</string>
+    <string name="share_lyrics_photo_failed">Could not load that photo</string>
+    <string name="share_lyrics_text_style">Text style</string>
+    <string name="share_lyrics_style_neo_sticker">Neo sticker</string>
+    <string name="share_lyrics_style_poetic">Poetic</string>
+    <string name="share_lyrics_darken_background">Darken background</string>
+    <string name="share_lyrics_card_ratio">Card size</string>
+    <string name="share_lyrics_ratio_square" translatable="false">1:1</string>
+    <string name="share_lyrics_ratio_story" translatable="false">9:16</string>
+    <string name="share_lyrics_brand" translatable="false">Pagaska Music</string>
 </resources>

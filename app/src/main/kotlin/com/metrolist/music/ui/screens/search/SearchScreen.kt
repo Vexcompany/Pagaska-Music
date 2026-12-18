@@ -195,10 +195,9 @@ fun SearchScreen(
     // Label mode pencarian (audit §4): toggle sebelumnya hanya ikon tanpa teks
     // dan tanpa contentDescription, sehingga mode LOKAL bisa aktif tanpa sadar
     // (sekali tertekan, tersimpan persisten) dan hasil yang tampil dikira hasil
-    // YouTube Music. Tiap pergantian mode kini menampilkan label + toast.
-    // Catatan: label masih literal karena belum ada string resource pendek
-    // ("Pustaka" / "YouTube Music") — pindahkan ke values/strings.xml
-    // (mis. search_mode_library / search_mode_online) saat menyiapkan PR.
+    // pencarian online. Tiap pergantian mode kini menampilkan label + toast.
+    // Branding: mode online dilabeli "Pagaska Music" (bukan nama layanan
+    // sumbernya), label + toast dari string resource metrolist_strings.xml.
     fun toggleSearchSource() {
         searchSource =
             if (searchSource == SearchSource.ONLINE) {
@@ -208,10 +207,12 @@ fun SearchScreen(
             }
         Toast.makeText(
             context,
-            when (searchSource) {
-                SearchSource.LOCAL -> "Mode pencarian: Pustaka"
-                SearchSource.ONLINE -> "Mode pencarian: YouTube Music"
-            },
+            context.getString(
+                when (searchSource) {
+                    SearchSource.LOCAL -> R.string.search_mode_library
+                    SearchSource.ONLINE -> R.string.search_mode_pagaska
+                },
+            ),
             Toast.LENGTH_SHORT,
         ).show()
     }
@@ -250,7 +251,7 @@ fun SearchScreen(
                                             stringResource(
                                                 when (searchSource) {
                                                     SearchSource.LOCAL -> R.string.search_library
-                                                    SearchSource.ONLINE -> R.string.search_yt_music
+                                                    SearchSource.ONLINE -> R.string.search_pagaska_music
                                                 },
                                             ),
                                         style =
@@ -282,8 +283,8 @@ fun SearchScreen(
                                     )
                                 }
                             }
-                            // Label mode pencarian (audit §4): teks "Pustaka" /
-                            // "YouTube Music" di samping ikon, supaya user selalu
+                            // Label mode pencarian (audit §4): teks sumber di
+                            // samping ikon, supaya user selalu
                             // tahu sedang di mode apa. Label + ikon sama-sama
                             // memanggil toggleSearchSource() (label + toast).
                             Row(
@@ -292,10 +293,12 @@ fun SearchScreen(
                             ) {
                                 Text(
                                     text =
-                                        when (searchSource) {
-                                            SearchSource.LOCAL -> "Pustaka"
-                                            SearchSource.ONLINE -> "YouTube Music"
-                                        },
+                                        stringResource(
+                                            when (searchSource) {
+                                                SearchSource.LOCAL -> R.string.search_source_library
+                                                SearchSource.ONLINE -> R.string.search_source_pagaska
+                                            },
+                                        ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -308,14 +311,16 @@ fun SearchScreen(
                                             painterResource(
                                                 when (searchSource) {
                                                     SearchSource.LOCAL -> R.drawable.library_music
-                                                    SearchSource.ONLINE -> R.drawable.language
+                                                    SearchSource.ONLINE -> R.drawable.star
                                                 },
                                             ),
                                         contentDescription =
-                                            when (searchSource) {
-                                                SearchSource.LOCAL -> "Pustaka"
-                                                SearchSource.ONLINE -> "YouTube Music"
-                                            },
+                                            stringResource(
+                                                when (searchSource) {
+                                                    SearchSource.LOCAL -> R.string.search_source_library
+                                                    SearchSource.ONLINE -> R.string.search_source_pagaska
+                                                },
+                                            ),
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }

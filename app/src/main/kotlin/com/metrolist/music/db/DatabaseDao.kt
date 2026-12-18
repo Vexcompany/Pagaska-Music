@@ -1923,6 +1923,17 @@ interface DatabaseDao {
     @Query("DELETE FROM lyrics WHERE provider = :kugouProvider OR lyrics = :notFound")
     fun deleteStaleLyrics(kugouProvider: String, notFound: String): Int
 
+    /**
+     * One-time invalidation (V2, see App.invalidateNotFoundLyricsCache):
+     * deletes only LYRICS_NOT_FOUND sentinel rows, i.e. rows whose stored
+     * lyrics text is exactly the not-found marker. Real lyrics, manual
+     * edits and translations live in rows whose lyrics text is the actual
+     * lyric content, so they can never match this predicate and are never
+     * touched. Plain DELETE query — no schema change. Returns rows deleted.
+     */
+    @Query("DELETE FROM lyrics WHERE lyrics = :notFound")
+    fun deleteNotFoundLyrics(notFound: String): Int
+
     @Delete
     fun delete(searchHistory: SearchHistory)
 

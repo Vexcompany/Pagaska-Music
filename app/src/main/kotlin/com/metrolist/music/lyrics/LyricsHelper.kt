@@ -75,66 +75,51 @@ constructor(
 
         val result = withTimeoutOrNull(MAX_LYRICS_FETCH_MS) {
             val cleanedTitle = LyricsUtils.cleanTitleForSearch(mediaMetadata.title)
+            val artistNames = mediaMetadata.artists.joinToString { it.name }
             val enabledProviders = orderedProviders.filter { it.isEnabled(context) }
 
-            Timber.tag("LyricsHelper").d("Starting bounded provider fetch for: $cleanedTitle by ${mediaMetadata.artists.joinToString { it.name }}")
+            Timber.tag("LyricsHelper").d("Starting bounded provider fetch for: $cleanedTitle by $artistNames")
             Timber.tag("LyricsHelper").d("Enabled providers in order: ${enabledProviders.joinToString { it.name }}")
 
-            val providerResults = coroutineScope {
-                enabledProviders.map { provider ->
-                    async {
-                        Timber.tag("LyricsHelper").d("Starting provider: ${provider.name}")
-                        val result = try {
-                            withTimeoutOrNull(PER_PROVIDER_TIMEOUT_MS) {
-                                provider.getLyrics(
-                                    context,
-                                    mediaMetadata.id,
-                                    cleanedTitle,
-                                    mediaMetadata.artists.joinToString { it.name },
-                                    mediaMetadata.duration,
-                                    mediaMetadata.album?.title,
-                                )
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Timber.tag("LyricsHelper").w("${provider.name} threw: ${e.message}")
-                            null
-                        }
-                        provider to result
-                    }
-                }.awaitAll()
-            }
-
-            // Preserve configured provider priority even though requests run concurrently.
-            for ((provider, providerResult) in providerResults) {
-                if (providerResult != null && providerResult.isSuccess) {
-                    Timber.tag("LyricsHelper").i("Got lyrics from ${provider.name}")
-                    val filtered = LyricsUtils.filterLyricsCreditLines(providerResult.getOrNull()!!)
-                    return@withTimeoutOrNull LyricsWithProvider(filtered, provider.name)
-                } else {
-                    val errorMsg = providerResult?.exceptionOrNull()?.message ?: "timeout or exception"
-                    Timber.tag("LyricsHelper").w("${provider.name} failed: $errorMsg")
-                }
-            }
-
-            // A provider that answered with an ordinary failure (for
-            // example "no lyrics available") is evidence of a genuine
-            // miss. If every enabled provider only timed out/threw, or
-            // failed with a network-shaped exception, the miss may be
-            // transient and must not poison the database permanently.
-            val isTransientFailure =
-                enabledProviders.isEmpty() ||
-                    providerResults.all { (_, providerResult) ->
-                        providerResult == null ||
-                            providerResult.exceptionOrNull()?.let(::isTransientLyricsFailure) == true
-                    }
-            Timber.tag("LyricsHelper").w("No lyrics found after checking all providers")
-            LyricsWithProvider(
-                LYRICS_NOT_FOUND,
-                PROVIDER_NONE,
-                isTransientFailure = isTransientFailure,
+            val firstAttempt = fetchFromProviders(
+                enabledProviders = enabledProviders,
+                mediaId = mediaMetadata.id,
+                title = cleanedTitle,
+                artist = artistNames,
+                duration = mediaMetadata.duration,
+                album = mediaMetadata.album?.title,
             )
+            if (firstAttempt.lyrics != LYRICS_NOT_FOUND || firstAttempt.isTransientFailure) {
+                return@withTimeoutOrNull firstAttempt
+            }
+
+            // Genuine total miss. Re-uploaded songs are often titled
+            // "Artist - Title" with the uploader channel read as the artist
+            // (e.g. title "HIVI! - Pelangi", artist "GuanPetteson"), so every
+            // provider was asked for the wrong artist. Retry exactly once
+            // with the split title/artist, inside the same overall time cap.
+            // Songs that already find lyrics never reach this branch, and a
+            // transient failure (offline/timeout/network) does not retry:
+            // splitting cannot fix a network problem and would only burn
+            // the remaining budget. The retry goes through the exact same
+            // provider path — same providers, same duration, same provider
+            // side title/artist matching — so a split result is verified
+            // exactly like a normal result; nothing is accepted more loosely.
+            val split = splitArtistTitle(cleanedTitle, mediaMetadata.artists.map { it.name })
+                ?: return@withTimeoutOrNull firstAttempt
+            Timber.tag("LyricsHelper").d("Retrying with split title: ${split.second} by ${split.first}")
+            val splitAttempt = fetchFromProviders(
+                enabledProviders = enabledProviders,
+                mediaId = mediaMetadata.id,
+                title = split.second,
+                artist = split.first,
+                duration = mediaMetadata.duration,
+                album = mediaMetadata.album?.title,
+            )
+            // A transient split failure must not downgrade the genuine miss
+            // of the first attempt into a transient result (or vice versa):
+            // only a found lyric replaces the first attempt's verdict.
+            if (splitAttempt.lyrics != LYRICS_NOT_FOUND) splitAttempt else firstAttempt
         }
 
         // The overall cap expiring is also transient, not proof that the
@@ -144,6 +129,117 @@ constructor(
             PROVIDER_NONE,
             isTransientFailure = true,
         )
+    }
+
+    /**
+     * One bounded round over [enabledProviders] for a single title/artist
+     * pair. Providers run concurrently, each capped at
+     * [PER_PROVIDER_TIMEOUT_MS]; the first success in configured priority
+     * order wins. A total miss is marked transient only when every provider
+     * timed out/threw or failed with a network-shaped exception (or no
+     * provider is enabled) — an ordinary "no lyrics" answer is a genuine
+     * miss. Extracted unchanged from getLyrics so the split-title retry
+     * reuses identical verification.
+     */
+    private suspend fun fetchFromProviders(
+        enabledProviders: List<LyricsProvider>,
+        mediaId: String,
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+    ): LyricsWithProvider {
+        val providerResults = coroutineScope {
+            enabledProviders.map { provider ->
+                async {
+                    Timber.tag("LyricsHelper").d("Starting provider: ${provider.name}")
+                    val result = try {
+                        withTimeoutOrNull(PER_PROVIDER_TIMEOUT_MS) {
+                            provider.getLyrics(
+                                context,
+                                mediaId,
+                                title,
+                                artist,
+                                duration,
+                                album,
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag("LyricsHelper").w("${provider.name} threw: ${e.message}")
+                        null
+                    }
+                    provider to result
+                }
+            }.awaitAll()
+        }
+
+        // Preserve configured provider priority even though requests run concurrently.
+        for ((provider, providerResult) in providerResults) {
+            if (providerResult != null && providerResult.isSuccess) {
+                Timber.tag("LyricsHelper").i("Got lyrics from ${provider.name}")
+                val filtered = LyricsUtils.filterLyricsCreditLines(providerResult.getOrNull()!!)
+                return LyricsWithProvider(filtered, provider.name)
+            } else {
+                val errorMsg = providerResult?.exceptionOrNull()?.message ?: "timeout or exception"
+                Timber.tag("LyricsHelper").w("${provider.name} failed: $errorMsg")
+            }
+        }
+
+        // A provider that answered with an ordinary failure (for
+        // example "no lyrics available") is evidence of a genuine
+        // miss. If every enabled provider only timed out/threw, or
+        // failed with a network-shaped exception, the miss may be
+        // transient and must not poison the database permanently.
+        val isTransientFailure =
+            enabledProviders.isEmpty() ||
+                providerResults.all { (_, providerResult) ->
+                    providerResult == null ||
+                        providerResult.exceptionOrNull()?.let(::isTransientLyricsFailure) == true
+                }
+        Timber.tag("LyricsHelper").w("No lyrics found after checking all providers")
+        return LyricsWithProvider(
+            LYRICS_NOT_FOUND,
+            PROVIDER_NONE,
+            isTransientFailure = isTransientFailure,
+        )
+    }
+
+    /**
+     * Splits a cleaned title of the form "Artist - Title" into
+     * (artist, title) for the one-time retry after a genuine total miss,
+     * or returns null when splitting would not be a meaningful new search:
+     *
+     * - the separator must be " - " / " – " / " — " (spaces on both sides,
+     *   so hyphenated words never split), split on the FIRST separator so
+     *   a trailing " - Live" stays part of the title candidate;
+     * - both sides must be non-blank and the title side at least 2 chars;
+     * - the artist side must differ (case-insensitive) from every artist
+     *   already searched — if metadata already says the right artist, the
+     *   split search would just repeat the failed one;
+     * - a title side that is only a version descriptor ("Live", "Remix",
+     *   "Remastered", …) means the dash separates title from version, not
+     *   artist from title, so it is not split.
+     */
+    private fun splitArtistTitle(
+        cleanedTitle: String,
+        knownArtists: List<String>,
+    ): Pair<String, String>? {
+        val separator = listOf(" - ", " \u2013 ", " \u2014 ")
+            .map { cleanedTitle.indexOf(it) to it }
+            .filter { it.first >= 0 }
+            .minByOrNull { it.first }
+            ?: return null
+        val artist = cleanedTitle.substring(0, separator.first).trim()
+        val title = LyricsUtils.cleanTitleForSearch(
+            cleanedTitle.substring(separator.first + separator.second.length),
+        )
+        if (artist.isEmpty() || title.length < 2) return null
+        if (knownArtists.any { it.trim().equals(artist, ignoreCase = true) }) return null
+        val descriptor = title.lowercase()
+        if (VERSION_DESCRIPTORS.any { descriptor == it || descriptor.startsWith("$it ") }) return null
+        return artist to title
     }
 
     suspend fun getAllLyrics(
@@ -245,6 +341,13 @@ constructor(
 
     companion object {
         private const val MAX_CACHE_SIZE = 3
+
+        /** Right-hand sides of "Title - …" that describe a version, not a song title. */
+        private val VERSION_DESCRIPTORS = listOf(
+            "live", "remix", "remaster", "remastered", "acoustic", "instrumental",
+            "karaoke", "sped up", "slowed", "version", "edit", "mix", "cover",
+            "official", "audio", "video", "lyrics", "lyric", "mv",
+        )
     }
 }
 
