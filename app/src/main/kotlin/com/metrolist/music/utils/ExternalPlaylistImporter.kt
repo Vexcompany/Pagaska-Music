@@ -652,7 +652,13 @@ object PlaylistTrackMatcher {
     }
 
     internal fun scoreCandidate(entry: PlaylistImportEntry, song: SongItem): Double {
-        val titleScore = tokenSimilarity(entry.title, song.title)
+        // Multi-word version phrases collapse to one token for title
+        // similarity, so "Slowed Down" is not punished more than
+        // "Karaoke" before the version penalty even applies.
+        val titleScore = tokenSimilarity(
+            collapseVersionPhrases(entry.title),
+            collapseVersionPhrases(song.title),
+        )
         val artistScore = artistSimilarity(entry.artist, song)
         val songDuration = song.duration
         val durationScore = if (entry.durationSeconds != null && songDuration != null) {
@@ -684,18 +690,30 @@ object PlaylistTrackMatcher {
         } else {
             0.0
         }
-        val withAlbum = if (base >= ACCEPT_THRESHOLD) {
-            base + albumBonus
+        // Cap the base at 1.0 before the album bonus so a perfect match
+        // with the right album still outranks a perfect match without it;
+        // capping after the bonus would flatten both to 1.0.
+        val cappedBase = minOf(base, 1.0)
+        val withAlbum = if (cappedBase >= ACCEPT_THRESHOLD) {
+            cappedBase + albumBonus
         } else {
-            minOf(base + albumBonus, ACCEPT_THRESHOLD - 0.001)
+            minOf(cappedBase + albumBonus, ACCEPT_THRESHOLD - 0.001)
         }
-        return withAlbum.coerceIn(0.0, 1.0)
+        return withAlbum.coerceIn(0.0, 1.05)
     }
 
     private val VERSION_PHRASES = listOf(
         "sped up", "slowed down", "slowed", "nightcore", "karaoke", "live",
         "remix", "acoustic", "cover", "instrumental", "8d", "reverb",
     )
+
+    private fun collapseVersionPhrases(title: String): String {
+        var result = " " + normalize(title) + " "
+        for (phrase in VERSION_PHRASES.sortedByDescending { it.length }) {
+            result = result.replace(" $phrase ", " " + phrase.replace(" ", "") + " ")
+        }
+        return result.trim()
+    }
 
     private fun versionPenalty(sourceTitle: String, candidateTitle: String): Double {
         val source = " " + normalize(sourceTitle) + " "

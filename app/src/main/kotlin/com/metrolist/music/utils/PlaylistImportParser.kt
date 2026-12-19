@@ -183,7 +183,8 @@ object PlaylistImportParser {
                     cell.append('"')
                     i++
                 }
-                c == '"' -> quoted = !quoted
+                c == '"' && (quoted || cell.isEmpty()) -> quoted = !quoted
+                c == '"' -> cell.append(c)
                 !quoted && c == delimiter -> {
                     row += cell.toString()
                     cell.setLength(0)
