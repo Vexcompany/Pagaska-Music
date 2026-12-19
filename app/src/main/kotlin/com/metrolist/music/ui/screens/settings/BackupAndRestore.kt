@@ -185,7 +185,10 @@ fun BackupAndRestore(
         },
     )
 
-    PlaylistFileImportHost(state = playlistFileImportState, viewModel = viewModel)
+    PlaylistFileImportHost(
+        state = playlistFileImportState,
+        onImported = { playlistId -> navController.navigate("local_playlist/$playlistId") },
+    )
 
     // Restore confirmation dialog
     if (showRestoreConfirmDialog) {

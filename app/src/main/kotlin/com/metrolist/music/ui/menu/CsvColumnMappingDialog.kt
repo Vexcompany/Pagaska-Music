@@ -1,6 +1,12 @@
 /**
  * Metrolist Project (C) 2026
  * Licensed under GPL-3.0 | See git history for contributors
+ *
+ * Pagaska Bridge slice 2: the mapping starts from header inference
+ * (PlaylistImportParser.inferCsvColumnMapping), so Pagaska's own CSV
+ * export and common service exports map themselves; the user only fixes
+ * what inference could not decide. Preview rows are shown as rows, and
+ * an invalid mapping (same column twice) cannot be confirmed.
  */
 
 package com.metrolist.music.ui.menu
@@ -11,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,14 +25,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,35 +45,50 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.metrolist.music.R
-import com.metrolist.music.viewmodels.ConvertedSongLog
-import com.metrolist.music.viewmodels.CsvImportState
+import com.metrolist.music.utils.BridgeCsvPreview
+import com.metrolist.music.utils.CsvColumnMapping
+import com.metrolist.music.utils.PlaylistImportParser
 
 @Composable
 fun CsvColumnMappingDialog(
     isVisible: Boolean,
-    csvState: CsvImportState,
+    preview: BridgeCsvPreview,
     onDismiss: () -> Unit,
-    onConfirm: (CsvImportState) -> Unit,
+    onConfirm: (CsvColumnMapping, Boolean) -> Unit,
 ) {
     if (!isVisible) return
 
-    var artistColumnIndex by remember { mutableIntStateOf(csvState.artistColumnIndex) }
-    var titleColumnIndex by remember { mutableIntStateOf(csvState.titleColumnIndex) }
-    var urlColumnIndex by remember { mutableIntStateOf(csvState.urlColumnIndex) }
-    var hasHeader by remember { mutableStateOf(csvState.hasHeader) }
+    var titleColumnIndex by remember(preview) { mutableIntStateOf(preview.mapping.titleColumn) }
+    var artistColumnIndex by remember(preview) { mutableIntStateOf(preview.mapping.artistColumn) }
+    var albumColumnIndex by remember(preview) { mutableIntStateOf(preview.mapping.albumColumn) }
+    var urlColumnIndex by remember(preview) { mutableIntStateOf(preview.mapping.urlColumn) }
+    var hasHeader by remember(preview) { mutableStateOf(preview.hasHeader) }
+
+    val selectedColumns = setOf(titleColumnIndex, artistColumnIndex, albumColumnIndex, urlColumnIndex)
+    val mapping = preview.mapping.copy(
+        titleColumn = titleColumnIndex,
+        artistColumn = artistColumnIndex,
+        albumColumn = albumColumnIndex,
+        urlColumn = urlColumnIndex,
+        // Inferred duration/ISRC columns have no selector; if the user
+        // repurposes one of those columns, drop the inference instead of
+        // blocking Continue with no way to fix it.
+        durationColumn = preview.mapping.durationColumn.takeIf { it !in selectedColumns } ?: -1,
+        isrcColumn = preview.mapping.isrcColumn.takeIf { it !in selectedColumns } ?: -1,
+    )
+    val mappingValid = PlaylistImportParser.isValidCsvColumnMapping(mapping, preview.columnCount)
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth(0.95f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(24.dp)
-                    .verticalScroll(rememberScrollState()),
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(24.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
@@ -81,53 +97,55 @@ fun CsvColumnMappingDialog(
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
-            // Preview rows
-            if (csvState.previewRows.isNotEmpty()) {
+            if (preview.previewRows.isNotEmpty()) {
                 Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Preview",
+                        text = stringResource(
+                            R.string.pagaska_bridge_csv_preview_rows,
+                            preview.dataRowCount +
+                                (if (preview.hasHeader) 1 else 0) -
+                                (if (hasHeader) 1 else 0),
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    // Rows as rows (the old preview transposed them, which
+                    // made column choices impossible to sanity-check).
+                    Column(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        csvState.previewRows.take(5).forEachIndexed { rowIndex, row ->
-                            Column(
-                                modifier = Modifier,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                row.forEachIndexed { colIndex, cell ->
+                        preview.previewRows.forEachIndexed { rowIndex, row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                repeat(preview.columnCount) { colIndex ->
                                     Box(
-                                        modifier =
-                                            Modifier
-                                                .width(120.dp)
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(
-                                                    when {
-                                                        rowIndex == 0 && hasHeader -> MaterialTheme.colorScheme.primaryContainer
-                                                        colIndex == artistColumnIndex -> MaterialTheme.colorScheme.tertiaryContainer
-                                                        colIndex == titleColumnIndex -> MaterialTheme.colorScheme.secondaryContainer
-                                                        colIndex == urlColumnIndex && urlColumnIndex >= 0 -> MaterialTheme.colorScheme.tertiaryContainer
-                                                        else -> MaterialTheme.colorScheme.background
-                                                    },
-                                                ).padding(6.dp),
+                                        modifier = Modifier
+                                            .width(120.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(
+                                                when {
+                                                    rowIndex == 0 && hasHeader ->
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    colIndex == titleColumnIndex ->
+                                                        MaterialTheme.colorScheme.secondaryContainer
+                                                    colIndex == artistColumnIndex ->
+                                                        MaterialTheme.colorScheme.tertiaryContainer
+                                                    colIndex == urlColumnIndex && urlColumnIndex >= 0 ->
+                                                        MaterialTheme.colorScheme.tertiaryContainer
+                                                    else -> MaterialTheme.colorScheme.background
+                                                },
+                                            )
+                                            .padding(6.dp),
                                     ) {
                                         Text(
-                                            text = cell.take(18),
+                                            text = row.getOrNull(colIndex).orEmpty().take(40),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 2,
@@ -142,7 +160,6 @@ fun CsvColumnMappingDialog(
                 }
             }
 
-            // Header checkbox
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -159,52 +176,54 @@ fun CsvColumnMappingDialog(
                 )
             }
 
-            // Column selectors
-            ColumnSelector(
-                label = stringResource(R.string.artist_name_column),
-                selectedIndex = artistColumnIndex,
-                maxColumns = csvState.previewRows.firstOrNull()?.size ?: 0,
-                onSelected = { artistColumnIndex = it },
-            )
-
             ColumnSelector(
                 label = stringResource(R.string.song_title_column),
                 selectedIndex = titleColumnIndex,
-                maxColumns = csvState.previewRows.firstOrNull()?.size ?: 0,
+                maxColumns = preview.columnCount,
                 onSelected = { titleColumnIndex = it },
             )
-
+            ColumnSelector(
+                label = stringResource(R.string.artist_name_column),
+                selectedIndex = artistColumnIndex,
+                maxColumns = preview.columnCount,
+                allowNone = true,
+                onSelected = { artistColumnIndex = it },
+            )
+            ColumnSelector(
+                label = stringResource(R.string.pagaska_bridge_album_column),
+                selectedIndex = albumColumnIndex,
+                maxColumns = preview.columnCount,
+                allowNone = true,
+                onSelected = { albumColumnIndex = it },
+            )
             ColumnSelector(
                 label = stringResource(R.string.youtube_url_column),
                 selectedIndex = urlColumnIndex,
-                maxColumns = csvState.previewRows.firstOrNull()?.size ?: 0,
+                maxColumns = preview.columnCount,
                 allowNone = true,
                 onSelected = { urlColumnIndex = it },
             )
 
-            // Buttons
+            if (!mappingValid) {
+                Text(
+                    text = stringResource(R.string.pagaska_bridge_csv_mapping_invalid),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
                 OutlinedButton(onClick = onDismiss) {
                     Text(stringResource(R.string.cancel))
                 }
                 Button(
-                    onClick = {
-                        onConfirm(
-                            CsvImportState(
-                                previewRows = csvState.previewRows,
-                                artistColumnIndex = artistColumnIndex,
-                                titleColumnIndex = titleColumnIndex,
-                                urlColumnIndex = urlColumnIndex,
-                                hasHeader = hasHeader,
-                            ),
-                        )
-                    },
+                    enabled = mappingValid,
+                    onClick = { onConfirm(mapping, hasHeader) },
                 ) {
                     Text(stringResource(R.string.continue_action))
                 }
@@ -230,12 +249,10 @@ private fun ColumnSelector(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-
         Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (allowNone) {
@@ -255,7 +272,6 @@ private fun ColumnSelector(
                     }
                 }
             }
-
             repeat(maxColumns) { index ->
                 if (selectedIndex == index) {
                     Button(
@@ -276,97 +292,6 @@ private fun ColumnSelector(
                             stringResource(R.string.column_label, index + 1),
                             style = MaterialTheme.typography.labelSmall,
                         )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun CsvImportProgressDialog(
-    isVisible: Boolean,
-    progress: Int,
-    recentLogs: List<ConvertedSongLog>,
-    onDismiss: () -> Unit,
-) {
-    if (!isVisible) return
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false),
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth(0.85f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.importing_csv),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            LinearProgressIndicator(
-                progress = { progress / 100f },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-            )
-
-            Text(
-                text = stringResource(R.string.percentage_format, progress),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            if (recentLogs.isNotEmpty()) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.recently_converted),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    recentLogs.forEach { log ->
-                        Column(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(MaterialTheme.colorScheme.background)
-                                    .padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = log.title,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = log.artists,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
                 }
             }

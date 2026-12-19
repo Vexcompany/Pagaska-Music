@@ -135,6 +135,13 @@ class App :
         applicationScope.launch(Dispatchers.IO) {
             invalidateStaleLyricsCache()
         }
+
+        // One-time invalidation of LYRICS_NOT_FOUND rows written before the
+        // "Artist - Title" split-retry (see invalidateNotFoundLyricsCache).
+        // Same pattern as above: separate launch, fail-open.
+        applicationScope.launch(Dispatchers.IO) {
+            invalidateNotFoundLyricsCache()
+        }
     }
 
     /**
@@ -169,6 +176,46 @@ class App :
             }
         } catch (e: Exception) {
             Timber.tag("LyricsInvalidation").w(e, "Stale lyrics invalidation failed; will retry on next launch")
+            reportException(e)
+        }
+    }
+
+    /**
+     * One-time invalidation of LYRICS_NOT_FOUND rows (V2).
+     *
+     * Re-uploaded songs are often titled "Artist - Title" with the uploader
+     * channel read as the artist, so every provider missed and the failure
+     * was stored permanently: auto-fetch only runs when no row exists, so
+     * those songs would never be retried even after LyricsHelper learned to
+     * retry once with the split title/artist. On the first launch where the
+     * [LyricsCacheInvalidationV2Key] flag is unset, delete only the
+     * LYRICS_NOT_FOUND sentinel rows, then set the flag so this never runs
+     * again. Songs that genuinely have no lyrics are simply searched once
+     * more and re-stored as not-found; real lyrics, manual edits and
+     * translations are in rows whose text is actual lyric content and are
+     * never matched by the delete.
+     *
+     * Fail-open by design, same as [invalidateStaleLyricsCache]: any failure
+     * is logged and the flag stays unset (retry on next launch); app startup
+     * is never blocked or crashed by this. No schema change.
+     */
+    private suspend fun invalidateNotFoundLyricsCache() {
+        try {
+            if (dataStore.data.map { it[LyricsCacheInvalidationV2Key] ?: false }.first()) {
+                return
+            }
+            val deleted =
+                withContext(Dispatchers.IO) {
+                    database.deleteNotFoundLyrics(
+                        notFound = LyricsEntity.LYRICS_NOT_FOUND,
+                    )
+                }
+            Timber.tag("LyricsInvalidation").i("Deleted $deleted not-found lyrics rows (V2 split-retry)")
+            safeDataStoreEdit { settings ->
+                settings[LyricsCacheInvalidationV2Key] = true
+            }
+        } catch (e: Exception) {
+            Timber.tag("LyricsInvalidation").w(e, "Not-found lyrics invalidation failed; will retry on next launch")
             reportException(e)
         }
     }

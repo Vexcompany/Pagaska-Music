@@ -7,8 +7,10 @@
  * Apple Music link import, CSV and M3U file import) but were undiscoverable:
  * an unlabeled header icon in the library and two rows buried in
  * Settings > Backup & restore. This file only adds the front door and
- * extracts the CSV/M3U orchestration so the library and the settings screen
- * share one copy of it; matching and import logic are untouched.
+ * hosts the CSV/M3U orchestration so the library and the settings screen
+ * share one copy of it. Since Tingkat 1 slice 2 the file flows run on the
+ * same BridgeImportEngine as link imports (score threshold, source order,
+ * atomic save, manifest); the old first-result import is retired.
  */
 package com.metrolist.music.ui.component
 
@@ -24,6 +26,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,12 +35,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,22 +46,23 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.metrolist.music.R
-import com.metrolist.music.db.entities.Song
-import com.metrolist.music.ui.menu.AddToPlaylistDialogOnline
+import com.metrolist.music.ui.menu.BridgeFileImportDialog
+import com.metrolist.music.ui.menu.BridgeImportViewModel
 import com.metrolist.music.ui.menu.CsvColumnMappingDialog
-import com.metrolist.music.ui.menu.CsvImportProgressDialog
-import com.metrolist.music.ui.menu.LoadingScreen
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.NeoCornerAccent
 import com.metrolist.music.ui.theme.neoCard
 import com.metrolist.music.ui.theme.neoClickable
 import com.metrolist.music.ui.theme.neoPanel
-import com.metrolist.music.viewmodels.BackupRestoreViewModel
-import com.metrolist.music.viewmodels.ConvertedSongLog
-import com.metrolist.music.viewmodels.CsvImportState
-import kotlinx.coroutines.Dispatchers
+import com.metrolist.music.utils.BridgeCsvPreview
+import com.metrolist.music.utils.BridgeFileError
+import com.metrolist.music.utils.BridgeFileException
+import com.metrolist.music.utils.BridgeFileImporter
+import com.metrolist.music.utils.BridgeFileKind
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -265,139 +267,148 @@ fun rememberPlaylistFileImportState(): PlaylistFileImportState =
     remember { PlaylistFileImportState() }
 
 /**
- * Shared CSV / M3U import orchestration, extracted unchanged from
- * Settings > Backup & restore so Library (Pagaska Bridge) and settings run
- * the exact same flow: file picker, CSV column mapping, progress, then the
- * existing choose-playlist dialog. All parsing and matching stays in
- * [BackupRestoreViewModel]; nothing here reimplements import logic.
+ * Shared CSV / M3U import orchestration for Library (Pagaska Bridge) and
+ * Settings > Backup & restore: pick a file, read it bounded on IO, review
+ * the CSV column mapping when needed, then hand the parsed source to the
+ * same BridgeImportEngine that runs Spotify/Apple link imports.
  *
- * One deliberate fix over the settings copy: the CSV progress dialog is
- * always closed when the import finishes, even when no song could be read.
- * The old flow only closed it on a non-empty result, leaving a progress
- * dialog that could not be dismissed.
+ * Every state can be left: reading can be cancelled, the mapping dialog
+ * can be dismissed, empty/corrupt/oversized files land in an error dialog
+ * with a close button, and the import dialog itself is driven by engine
+ * state held in a ViewModel (rotation-safe, Idle hides it).
  */
 @Composable
 fun PlaylistFileImportHost(
     state: PlaylistFileImportState,
-    viewModel: BackupRestoreViewModel = hiltViewModel(),
+    onImported: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    // Distinct key from the link-import dialog's ViewModel: both live on
+    // the Library screen and must never share one engine/state.
+    val bridgeViewModel: BridgeImportViewModel = viewModel(key = "bridge-file-import")
+    val engine = bridgeViewModel.engine
 
-    val importedSongs = remember { mutableStateListOf<Song>() }
-    var showChoosePlaylistDialogOnline by rememberSaveable { mutableStateOf(false) }
-    var currentImportSong by rememberSaveable { mutableStateOf("") }
-    var isProgressStarted by rememberSaveable { mutableStateOf(false) }
-    var progressPercentage by rememberSaveable { mutableIntStateOf(0) }
+    var reading by remember { mutableStateOf(false) }
+    var readJob by remember { mutableStateOf<Job?>(null) }
+    var csvPreview by remember { mutableStateOf<BridgeCsvPreview?>(null) }
+    var fileError by remember { mutableStateOf<BridgeFileError?>(null) }
 
-    var csvImportState by remember { mutableStateOf<CsvImportState?>(null) }
-    var showCsvColumnMapping by rememberSaveable { mutableStateOf(false) }
-    var showCsvImportProgress by rememberSaveable { mutableStateOf(false) }
-    var csvImportProgress by rememberSaveable { mutableIntStateOf(0) }
-    val csvRecentLogs = remember { mutableStateListOf<ConvertedSongLog>() }
-    var pendingCsvUri by remember { mutableStateOf<android.net.Uri?>(null) }
-
-    val importPlaylistFromCsv =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri == null) return@rememberLauncherForActivityResult
-            pendingCsvUri = uri
-            val previewState = viewModel.previewCsvFile(context, uri)
-            csvImportState = previewState
-            showCsvColumnMapping = true
+    fun runFileStep(block: suspend () -> Unit) {
+        readJob?.cancel()
+        reading = true
+        lateinit var job: Job
+        job = coroutineScope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                // User cancelled the read; nothing was started.
+            } catch (exception: BridgeFileException) {
+                fileError = exception.error
+            } catch (exception: Exception) {
+                fileError = BridgeFileError.UNREADABLE
+            } finally {
+                if (readJob == job) reading = false
+            }
         }
-    val importM3uLauncherOnline =
+        readJob = job
+    }
+
+    val importCsvLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
-            val result = viewModel.loadM3UOnline(context, uri)
-            importedSongs.clear()
-            importedSongs.addAll(result)
-
-            if (importedSongs.isNotEmpty()) {
-                showChoosePlaylistDialogOnline = true
+            runFileStep {
+                val content = BridgeFileImporter.readPlaylistFile(context, uri, BridgeFileKind.CSV)
+                csvPreview = BridgeFileImporter.previewCsv(content)
+            }
+        }
+    val importM3uLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            runFileStep {
+                val content = BridgeFileImporter.readPlaylistFile(context, uri, BridgeFileKind.M3U)
+                val source = BridgeFileImporter.m3uSource(content)
+                engine.preview(source, BridgeFileImporter.defaultImportName(source))
             }
         }
 
     SideEffect {
-        state.launchCsv = {
-            importPlaylistFromCsv.launch(
-                arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain"),
-            )
-        }
-        state.launchM3u = {
-            importM3uLauncherOnline.launch(arrayOf("audio/*"))
-        }
+        // MIME types for .csv/.m3u are unreliable across file managers
+        // (the old audio/* filter hid .m3u files entirely), so the picker
+        // shows everything and BridgeFileImporter checks the extension.
+        state.launchCsv = { importCsvLauncher.launch(arrayOf("*/*")) }
+        state.launchM3u = { importM3uLauncher.launch(arrayOf("*/*")) }
     }
 
-    AddToPlaylistDialogOnline(
-        isVisible = showChoosePlaylistDialogOnline,
-        allowSyncing = false,
-        initialTextFieldValue = "",
-        songs = importedSongs,
-        onDismiss = { showChoosePlaylistDialogOnline = false },
-        onProgressStart = { newVal -> isProgressStarted = newVal },
-        onPercentageChange = { newPercentage -> progressPercentage = newPercentage },
-        onSongChange = { currentImportSong = it },
-    )
-
-    LoadingScreen(
-        isVisible = isProgressStarted,
-        value = progressPercentage,
-        songTitle = currentImportSong,
-    )
-
-    csvImportState?.let { csvState ->
-        CsvColumnMappingDialog(
-            isVisible = showCsvColumnMapping,
-            csvState = csvState,
-            onDismiss = {
-                showCsvColumnMapping = false
-                csvImportState = null
+    if (reading) {
+        AlertDialog(
+            onDismissRequest = {
+                readJob?.cancel()
+                reading = false
             },
-            onConfirm = { mappingState ->
-                showCsvColumnMapping = false
-                csvImportState = mappingState
-                pendingCsvUri?.let { uri ->
-                    showCsvImportProgress = true
-                    coroutineScope.launch(Dispatchers.Default) {
-                        try {
-                            val result =
-                                viewModel.importPlaylistFromCsv(
-                                    context,
-                                    uri,
-                                    mappingState,
-                                    onProgress = { progress ->
-                                        csvImportProgress = progress
-                                    },
-                                    onLogUpdate = { logs ->
-                                        csvRecentLogs.clear()
-                                        csvRecentLogs.addAll(logs)
-                                    },
-                                )
-                            importedSongs.clear()
-                            importedSongs.addAll(result)
-                            if (result.isNotEmpty()) {
-                                showChoosePlaylistDialogOnline = true
-                            }
-                        } finally {
-                            // Always close the progress dialog, also when
-                            // nothing could be read or the import failed;
-                            // it cannot be dismissed by the user.
-                            showCsvImportProgress = false
-                            csvImportProgress = 0
-                            csvRecentLogs.clear()
-                        }
-                    }
+            title = { Text(stringResource(R.string.pagaska_bridge)) },
+            text = {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator()
+                    Text(stringResource(R.string.pagaska_bridge_reading_file))
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        readJob?.cancel()
+                        reading = false
+                    },
+                ) {
+                    Text(stringResource(android.R.string.cancel))
                 }
             },
         )
     }
 
-    CsvImportProgressDialog(
-        isVisible = showCsvImportProgress,
-        progress = csvImportProgress,
-        recentLogs = csvRecentLogs.toList(),
-        onDismiss = {
-            // Cannot dismiss while importing
-        },
-    )
+    csvPreview?.let { preview ->
+        CsvColumnMappingDialog(
+            isVisible = true,
+            preview = preview,
+            onDismiss = { csvPreview = null },
+            onConfirm = { mapping, hasHeader ->
+                csvPreview = null
+                runFileStep {
+                    val source = BridgeFileImporter.csvSource(preview, mapping, hasHeader)
+                    engine.preview(source, BridgeFileImporter.defaultImportName(source))
+                }
+            },
+        )
+    }
+
+    fileError?.let { error ->
+        AlertDialog(
+            onDismissRequest = { fileError = null },
+            title = { Text(stringResource(R.string.pagaska_bridge)) },
+            text = {
+                Text(
+                    text = stringResource(
+                        when (error) {
+                            BridgeFileError.EMPTY -> R.string.pagaska_bridge_file_empty
+                            BridgeFileError.TOO_LARGE -> R.string.pagaska_bridge_file_too_large
+                            BridgeFileError.UNSUPPORTED -> R.string.pagaska_bridge_file_unsupported
+                            BridgeFileError.UNREADABLE -> R.string.pagaska_bridge_file_unreadable
+                            BridgeFileError.NO_TRACKS -> R.string.pagaska_bridge_file_no_tracks
+                            BridgeFileError.TOO_MANY_COLUMNS ->
+                                R.string.pagaska_bridge_file_too_many_columns
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { fileError = null }) {
+                    Text(stringResource(R.string.pagaska_bridge_close))
+                }
+            },
+        )
+    }
+
+    BridgeFileImportDialog(engine = engine, onImported = onImported)
 }

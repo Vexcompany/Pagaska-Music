@@ -6,6 +6,8 @@
 package com.metrolist.music.ui.component
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,7 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -39,12 +47,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -54,6 +66,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.metrolist.music.R
 import com.metrolist.music.models.MediaMetadata
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
 
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
@@ -66,6 +79,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Composable
 fun rememberAdjustedFontSize(
@@ -159,8 +173,14 @@ fun LyricsImageCard(
     backgroundStyle: LyricsBackgroundStyle = LyricsBackgroundStyle.SOLID,
     textColor: Color? = null,
     secondaryTextColor: Color? = null,
-    textAlign: TextAlign = TextAlign.Center
+    textAlign: TextAlign = TextAlign.Center,
+    photoBitmap: Bitmap? = null,
+    photoTransform: LyricsPhotoTransform = LyricsPhotoTransform(),
+    photoDimAlpha: Float = 0f,
+    photoTextStyle: LyricsShareTextStyle = LyricsShareTextStyle.POETIC,
+    cardRatio: LyricsShareCardRatio = LyricsShareCardRatio.SQUARE
 ) {
+    val isPhotoBackground = photoBitmap != null
     val context = LocalContext.current
     val density = LocalDensity.current
 
@@ -171,8 +191,26 @@ fun LyricsImageCard(
     val defaultBgColor = if (darkBackground) Color(0xFF121212) else Color(0xFFF5F5F5)
     val backgroundSolidColor = backgroundColor ?: defaultBgColor
     
-    val mainTextColor = textColor ?: if (darkBackground) Color.White else Color.Black
-    val secondaryColor = secondaryTextColor ?: if (darkBackground) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.7f)
+    // On a user photo the header credit and brand always sit on the dimmed
+    // photo itself, so they use cream regardless of the cover color picks.
+    val mainTextColor =
+        if (isPhotoBackground) {
+            NeoBrutalismPalette.OnDark
+        } else {
+            textColor ?: if (darkBackground) Color.White else Color.Black
+        }
+    val secondaryColor =
+        if (isPhotoBackground) {
+            NeoBrutalismPalette.OnDark.copy(alpha = 0.85f)
+        } else {
+            secondaryTextColor ?: if (darkBackground) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.7f)
+        }
+    val lyricsColor =
+        when {
+            !isPhotoBackground -> mainTextColor
+            photoTextStyle == LyricsShareTextStyle.NEO_STICKER -> NeoBrutalismPalette.Ink
+            else -> NeoBrutalismPalette.OnDark
+        }
 
     val painter = rememberAsyncImagePainter(
         ImageRequest.Builder(context)
@@ -226,7 +264,14 @@ fun LyricsImageCard(
         Box(
             modifier = Modifier.fillMaxSize()
         ) {
-            when (backgroundStyle) {
+            if (photoBitmap != null) {
+                LyricsPhotoBackground(
+                    bitmap = photoBitmap,
+                    transform = photoTransform,
+                    cardAspectRatio = cardRatio.aspectRatio,
+                    dimAlpha = photoDimAlpha,
+                )
+            } else when (backgroundStyle) {
                 LyricsBackgroundStyle.SOLID -> {
                     Box(modifier = Modifier.fillMaxSize().background(backgroundSolidColor))
                 }
@@ -262,7 +307,14 @@ fun LyricsImageCard(
                 // Based on previous code, the card had its own background.
                 // Let's apply the same background logic to the card box.
         ) {
-             when (backgroundStyle) {
+             if (photoBitmap != null) {
+                LyricsPhotoBackground(
+                    bitmap = photoBitmap,
+                    transform = photoTransform,
+                    cardAspectRatio = cardRatio.aspectRatio,
+                    dimAlpha = photoDimAlpha,
+                )
+            } else when (backgroundStyle) {
                 LyricsBackgroundStyle.SOLID -> {
                     Box(modifier = Modifier.fillMaxSize().background(backgroundSolidColor))
                 }
@@ -358,11 +410,34 @@ fun LyricsImageCard(
                 ) {
                     val availableWidth = maxWidth
                     val availableHeight = maxHeight
+                    val effectiveTextAlign = if (isPhotoBackground) TextAlign.Center else textAlign
                     val textStyle = TextStyle(
-                        color = mainTextColor,
+                        color = lyricsColor,
                         fontWeight = FontWeight.Bold,
-                        textAlign = textAlign,
+                        fontFamily =
+                            if (isPhotoBackground && photoTextStyle == LyricsShareTextStyle.POETIC) {
+                                FontFamily.Serif
+                            } else {
+                                FontFamily.Default
+                            },
+                        fontStyle =
+                            if (isPhotoBackground && photoTextStyle == LyricsShareTextStyle.POETIC) {
+                                FontStyle.Italic
+                            } else {
+                                FontStyle.Normal
+                            },
+                        textAlign = effectiveTextAlign,
                         letterSpacing = 0.005.em,
+                        shadow =
+                            if (isPhotoBackground && photoTextStyle == LyricsShareTextStyle.POETIC) {
+                                Shadow(
+                                    color = Color.Black.copy(alpha = 0.55f),
+                                    offset = Offset(0f, 2f),
+                                    blurRadius = 6f,
+                                )
+                            } else {
+                                null
+                            },
                     )
 
                     val textMeasurer = rememberTextMeasurer()
@@ -380,11 +455,27 @@ fun LyricsImageCard(
                         maxHeight = availableHeight - 8.dp,
                         density = density,
                         initialFontSize = initialSize,
-                        minFontSize = 18.sp,
+                        minFontSize = if (isPhotoBackground) 12.sp else 18.sp,
                         style = textStyle,
                         textMeasurer = textMeasurer
                     )
 
+                    val lyricsTextModifier =
+                        if (isPhotoBackground && photoTextStyle == LyricsShareTextStyle.NEO_STICKER) {
+                            // Neo Brutalism sticker: yellow panel, ink border,
+                            // hard shadow, slight tilt. The shadow is a second
+                            // offset panel behind the text panel.
+                            Modifier
+                                .graphicsLayer { rotationZ = -2f }
+                                .offset(x = 4.dp, y = 4.dp)
+                                .background(NeoBrutalismPalette.Pink, RoundedCornerShape(3.dp))
+                                .offset(x = (-4).dp, y = (-4).dp)
+                                .background(NeoBrutalismPalette.Yellow, RoundedCornerShape(3.dp))
+                                .border(2.dp, NeoBrutalismPalette.Ink, RoundedCornerShape(3.dp))
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
                     Text(
                         text = lyricText,
                         style = textStyle.copy(
@@ -392,8 +483,8 @@ fun LyricsImageCard(
                             lineHeight = dynamicFontSize.value.sp * 1.2f
                         ),
                         overflow = TextOverflow.Ellipsis,
-                        textAlign = textAlign,
-                        modifier = Modifier.fillMaxWidth()
+                        textAlign = effectiveTextAlign,
+                        modifier = lyricsTextModifier
                     )
                 }
                 // Footer
@@ -419,7 +510,7 @@ fun LyricsImageCard(
                     Spacer(modifier = Modifier.width(8.dp))
 
                     Text(
-                        text = stringResource(R.string.app_name),
+                        text = stringResource(R.string.share_lyrics_brand),
                         color = secondaryColor,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
@@ -430,3 +521,42 @@ fun LyricsImageCard(
     }
 }
 
+
+/**
+ * Draws the user photo cover-filling the card with the same pan/zoom geometry
+ * the exporter uses (see [lyricsPhotoDisplayFractions]), plus the dark
+ * overlay that keeps the credit and lyrics readable.
+ */
+@Composable
+private fun LyricsPhotoBackground(
+    bitmap: Bitmap,
+    transform: LyricsPhotoTransform,
+    cardAspectRatio: Float,
+    dimAlpha: Float,
+) {
+    val image = bitmap.asImageBitmap()
+    Box(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val clamped = transform.clampedFor(bitmap.width, bitmap.height, cardAspectRatio)
+            val (widthFraction, heightFraction) =
+                lyricsPhotoDisplayFractions(bitmap.width, bitmap.height, cardAspectRatio, clamped.zoom)
+            val destWidth = size.width * widthFraction
+            val destHeight = size.height * heightFraction
+            val destLeft = size.width / 2f + clamped.offsetX * size.width - destWidth / 2f
+            val destTop = size.height / 2f + clamped.offsetY * size.height - destHeight / 2f
+            drawImage(
+                image = image,
+                dstOffset = IntOffset(destLeft.roundToInt(), destTop.roundToInt()),
+                dstSize = IntSize(destWidth.roundToInt(), destHeight.roundToInt()),
+                filterQuality = FilterQuality.Medium,
+            )
+        }
+        if (dimAlpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimAlpha.coerceIn(0f, 0.9f)))
+            )
+        }
+    }
+}
