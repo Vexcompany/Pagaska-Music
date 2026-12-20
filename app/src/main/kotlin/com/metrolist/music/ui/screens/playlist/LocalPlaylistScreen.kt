@@ -160,6 +160,7 @@ import kotlinx.coroutines.withContext
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.time.LocalDateTime
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @SuppressLint("RememberReturnType")
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -1292,7 +1293,7 @@ fun LocalPlaylistHeader(
                 Text(
                     text = onlineAuthor.name,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = neoPrimaryTextColor(),
                 )
             }
         }

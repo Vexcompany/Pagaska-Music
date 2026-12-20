@@ -84,6 +84,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @Composable
 internal fun LyricsTranslationHeader(
@@ -256,7 +257,7 @@ internal fun LyricsShareDialog(
                     }.padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(painterResource(R.drawable.share), null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(painterResource(R.drawable.share), null, tint = neoPrimaryTextColor())
                     Spacer(Modifier.width(12.dp))
                     Text(stringResource(R.string.share_as_text), fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
                 }
@@ -267,7 +268,7 @@ internal fun LyricsShareDialog(
                     }.padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(painterResource(R.drawable.share), null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(painterResource(R.drawable.share), null, tint = neoPrimaryTextColor())
                     Spacer(Modifier.width(12.dp))
                     Text(stringResource(R.string.share_as_image), fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
                 }

@@ -91,6 +91,7 @@ import com.metrolist.shazamkit.models.RecognitionStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -410,7 +411,7 @@ private fun ListeningState(onCancel: () -> Unit) {
         Text(
             text = stringResource(R.string.listening),
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = neoPrimaryTextColor(),
         )
 
         OutlinedButton(onClick = onCancel) {
@@ -466,7 +467,7 @@ private fun ProcessingState() {
                 painter = painterResource(R.drawable.music_note),
                 contentDescription = null,
                 modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = neoPrimaryTextColor(),
             )
         }
 

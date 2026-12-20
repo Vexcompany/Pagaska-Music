@@ -39,6 +39,7 @@ import com.metrolist.music.LocalDatabase
 import com.metrolist.music.R
 import com.metrolist.music.db.entities.SongEntity
 import kotlinx.coroutines.FlowPreview
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(FlowPreview::class)
 @Composable
@@ -77,7 +78,7 @@ fun ShowOffsetDialog(songProvider: () -> SongEntity?) {
             painter = painterResource(R.drawable.fast_forward),
             contentDescription = null,
             modifier = Modifier.size(40.dp),
-            tint = MaterialTheme.colorScheme.primary
+            tint = neoPrimaryTextColor()
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -144,8 +145,8 @@ fun ShowOffsetDialog(songProvider: () -> SongEntity?) {
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                    focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+                    cursorColor = neoPrimaryTextColor(),
+                    focusedIndicatorColor = neoPrimaryTextColor(),
                     unfocusedIndicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     disabledIndicatorColor = Color.Transparent,
                     errorIndicatorColor = MaterialTheme.colorScheme.error
@@ -176,7 +177,7 @@ fun ShowOffsetDialog(songProvider: () -> SongEntity?) {
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.replay),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = neoPrimaryTextColor(),
                         contentDescription = "Reset"
                     )
                 }

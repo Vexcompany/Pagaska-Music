@@ -114,6 +114,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -701,7 +703,7 @@ fun DiscordSettings(
         Text(
             text = stringResource(R.string.discord_rpc_preview),
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            color = neoPrimaryTextColor(),
             modifier = Modifier.padding(bottom = 8.dp, top = 8.dp),
         )
 
@@ -1086,7 +1088,7 @@ fun RichPresence(
 
                     Text(
                         text = renderedState,
-                        color = MaterialTheme.colorScheme.secondary,
+                        color = neoSecondaryTextColor(),
                         fontSize = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

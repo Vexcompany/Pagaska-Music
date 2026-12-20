@@ -103,6 +103,9 @@ import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.launch
 import androidx.compose.material3.IconButton as MaterialIconButton
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
+import com.metrolist.music.ui.theme.neoTertiaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -447,7 +450,7 @@ private fun NotConfiguredContent() {
             Icon(
                 painter = painterResource(R.drawable.group),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = neoPrimaryTextColor(),
                 modifier = Modifier.size(64.dp),
             )
             Spacer(modifier = Modifier.height(16.dp))
@@ -455,7 +458,7 @@ private fun NotConfiguredContent() {
                 text = stringResource(R.string.listen_together),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = neoPrimaryTextColor(),
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -576,8 +579,8 @@ private fun ConnectionStatusCard(
                     fontWeight = FontWeight.Bold,
                     color =
                         when (connectionState) {
-                            ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primary
-                            ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.tertiary
+                            ConnectionState.CONNECTED -> neoPrimaryTextColor()
+                            ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> neoTertiaryTextColor()
                             ConnectionState.ERROR -> MaterialTheme.colorScheme.error
                             ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -675,7 +678,7 @@ private fun RoomStatusCard(
             Text(
                 text = roomCode,
                 style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = neoPrimaryTextColor(),
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 6.sp,
                 textAlign = TextAlign.Center,
@@ -767,7 +770,7 @@ private fun ConnectedUsersSection(
                 text = "${stringResource(R.string.connected_users)} (${users.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = neoPrimaryTextColor(),
             )
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -844,7 +847,7 @@ private fun UserAvatar(
                             .offset(x = 4.dp, y = 4.dp)
                             .size(20.dp),
                     shape = CircleShape,
-                    color = if (user.isHost) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                    color = if (user.isHost) neoPrimaryTextColor() else MaterialTheme.colorScheme.secondary,
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -880,13 +883,13 @@ private fun UserAvatar(
             Text(
                 text = stringResource(R.string.host_label),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                color = neoPrimaryTextColor(),
             )
         } else if (isCurrentUser) {
             Text(
                 text = stringResource(R.string.you_label),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
+                color = neoSecondaryTextColor(),
             )
         }
     }
@@ -913,7 +916,7 @@ private fun PendingJoinRequestsSection(
                 text = stringResource(R.string.listen_together_join_requests),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = neoPrimaryTextColor(),
             )
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -953,7 +956,7 @@ private fun PendingJoinRequestsSection(
                         Icon(
                             painter = painterResource(R.drawable.check),
                             contentDescription = stringResource(R.string.approve),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = neoPrimaryTextColor(),
                             modifier = Modifier.size(24.dp),
                         )
                     }
@@ -992,7 +995,7 @@ private fun PendingSuggestionsSection(
                 text = stringResource(R.string.pending_suggestions),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = neoPrimaryTextColor(),
             )
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -1007,7 +1010,7 @@ private fun PendingSuggestionsSection(
                     Icon(
                         painter = painterResource(R.drawable.queue_music),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = neoPrimaryTextColor(),
                         modifier = Modifier.size(24.dp),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -1031,7 +1034,7 @@ private fun PendingSuggestionsSection(
                         Icon(
                             painter = painterResource(R.drawable.check),
                             contentDescription = stringResource(R.string.approve),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = neoPrimaryTextColor(),
                             modifier = Modifier.size(24.dp),
                         )
                     }
@@ -1090,7 +1093,7 @@ private fun JoinCreateRoomSection(
                     Icon(
                         painterResource(R.drawable.person),
                         null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = neoPrimaryTextColor(),
                     )
                 },
                 trailingIcon = {
@@ -1104,7 +1107,7 @@ private fun JoinCreateRoomSection(
                 shape = RoundedCornerShape(16.dp),
                 colors =
                     OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        focusedBorderColor = neoPrimaryTextColor(),
                         unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1125,7 +1128,7 @@ private fun JoinCreateRoomSection(
                     Icon(
                         painterResource(R.drawable.group),
                         null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = neoPrimaryTextColor(),
                     )
                 },
                 trailingIcon = {
@@ -1139,7 +1142,7 @@ private fun JoinCreateRoomSection(
                 shape = RoundedCornerShape(16.dp),
                 colors =
                     OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        focusedBorderColor = neoPrimaryTextColor(),
                         unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1295,7 +1298,7 @@ private fun SettingsLinkCard(onClick: () -> Unit) {
             Icon(
                 painter = painterResource(R.drawable.settings),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = neoPrimaryTextColor(),
                 modifier = Modifier.size(24.dp),
             )
             Spacer(Modifier.width(12.dp))
@@ -1314,7 +1317,7 @@ private fun SettingsLinkCard(onClick: () -> Unit) {
             Icon(
                 painter = painterResource(R.drawable.arrow_forward),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = neoPrimaryTextColor(),
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -1447,7 +1450,7 @@ private fun UserActionDialog(
                     Icon(
                         painter = painterResource(R.drawable.crown),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(24.dp),
                     )
                     Spacer(modifier = Modifier.width(16.dp))
@@ -1456,7 +1459,7 @@ private fun UserActionDialog(
                             text = stringResource(R.string.transfer_ownership),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Text(
                             text = stringResource(R.string.transfer_ownership_desc),

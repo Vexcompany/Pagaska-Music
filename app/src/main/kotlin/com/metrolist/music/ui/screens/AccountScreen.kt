@@ -67,6 +67,7 @@ import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.viewmodels.AccountContentType
 import com.metrolist.music.viewmodels.AccountViewModel
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -257,7 +258,7 @@ fun AccountScreen(
                         Text(
                             text = stringResource(R.string.filter_podcasts),
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.secondary,
+                            color = neoSecondaryTextColor(),
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
@@ -287,7 +288,7 @@ fun AccountScreen(
                         Text(
                             text = stringResource(R.string.filter_channels),
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.secondary,
+                            color = neoSecondaryTextColor(),
                             modifier =
                                 Modifier
                                     .fillMaxWidth()

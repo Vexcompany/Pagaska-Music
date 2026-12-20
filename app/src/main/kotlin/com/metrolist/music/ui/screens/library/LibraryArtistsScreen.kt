@@ -79,6 +79,7 @@ import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.LibraryArtistsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -205,7 +206,7 @@ fun LibraryArtistsScreen(
                     filteredArtists.size,
                 ),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.secondary,
+                color = neoSecondaryTextColor(),
             )
 
             IconButton(

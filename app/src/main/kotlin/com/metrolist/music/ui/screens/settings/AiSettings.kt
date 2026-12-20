@@ -60,6 +60,7 @@ import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
 import com.metrolist.music.ui.component.TextFieldDialog
 import com.metrolist.music.utils.rememberPreference
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -185,7 +186,7 @@ fun AiSettings(navController: NavController) {
                 Column {
                     providerHelpText.forEach { (provider, help) ->
                         if (help.isNotEmpty()) {
-                            val primaryColor = MaterialTheme.colorScheme.primary
+                            val primaryColor = neoPrimaryTextColor()
                             val annotatedString =
                                 buildAnnotatedString {
                                     append("$provider: ")

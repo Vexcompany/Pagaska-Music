@@ -7,6 +7,7 @@ package com.metrolist.music.ui.component
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.dp
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 /**
  * A Material 3 Expressive style settings group component
@@ -53,7 +55,7 @@ fun IntegrationCard(
             Text(
                 text = it,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = neoPrimaryTextColor(),
                 modifier = Modifier.padding(bottom = 8.dp, top = 8.dp)
             )
         }
@@ -115,6 +117,11 @@ private fun IntegrationCardItemRow(
                         MaterialTheme.colorScheme.primary.copy(
                             alpha = if (item.isHighlighted) 0.15f else 0.1f
                         )
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = neoPrimaryTextColor(),
+                        shape = RoundedCornerShape(12.dp),
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -130,9 +137,9 @@ private fun IntegrationCardItemRow(
                             painter = icon,
                             contentDescription = null,
                             tint = if (item.isHighlighted)
-                                MaterialTheme.colorScheme.primary
+                                neoPrimaryTextColor()
                             else
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                                neoPrimaryTextColor(),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -141,9 +148,9 @@ private fun IntegrationCardItemRow(
                         painter = icon,
                         contentDescription = null,
                         tint = if (item.isHighlighted)
-                            MaterialTheme.colorScheme.primary
+                            neoPrimaryTextColor()
                         else
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                            neoPrimaryTextColor(),
                         modifier = Modifier.size(24.dp)
                     )
                 }

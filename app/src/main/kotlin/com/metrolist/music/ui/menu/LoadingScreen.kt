@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.metrolist.music.R
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @Composable
 fun LoadingScreen(
@@ -64,7 +65,7 @@ fun LoadingScreen(
             Icon(
                 painter = painterResource(R.drawable.playlist_add),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
+                tint = neoSecondaryTextColor(),
                 modifier = Modifier.size(32.dp)
             )
 

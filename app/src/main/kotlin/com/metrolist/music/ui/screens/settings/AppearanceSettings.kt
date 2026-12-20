@@ -130,6 +130,7 @@ import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -782,7 +783,7 @@ fun AppearanceSettings(
                             style = MaterialTheme.typography.bodyLarge,
                             color =
                                 if (densityScale == scale.value) {
-                                    MaterialTheme.colorScheme.primary
+                                    neoPrimaryTextColor()
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
@@ -2042,7 +2043,7 @@ fun AppearanceSettings(
                             Text(
                                 text = label,
                                 color = if (pagaskaIslandPosition == value) {
-                                    MaterialTheme.colorScheme.primary
+                                    neoPrimaryTextColor()
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },

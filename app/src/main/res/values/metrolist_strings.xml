@@ -1111,4 +1111,35 @@
     <string name="share_lyrics_ratio_square" translatable="false">1:1</string>
     <string name="share_lyrics_ratio_story" translatable="false">9:16</string>
     <string name="share_lyrics_brand" translatable="false">Pagaska Music</string>
+    <string name="top_feature" translatable="false">Top Feature</string>
+    <string name="top_feature_settings_desc">Pagaska standout features, explained</string>
+    <string name="top_feature_intro">The best of Pagaska Music in one place. Tap a card to open the feature or its settings.</string>
+    <string name="top_feature_open">Open</string>
+    <string name="top_feature_island">Pagaska Island</string>
+    <string name="top_feature_island_desc">A floating pill over other apps: cover, song name, the active lyric line, and full controls when you tap it. Turn it on in Appearance.</string>
+    <string name="top_feature_bridge_desc">Move playlists here from Spotify, Apple Music, or a CSV/M3U file, with a report of every song that matched.</string>
+    <string name="top_feature_lockscreen_lyrics">Lyrics on lock screen</string>
+    <string name="top_feature_lockscreen_lyrics_desc">Synced lyrics on the lock screen while a song plays. Turn it on in Content settings.</string>
+    <string name="top_feature_recognition">Recognize a song</string>
+    <string name="top_feature_recognition_desc">Hear a song somewhere? Let Pagaska listen and tell you what it is.</string>
+    <string name="top_feature_equalizer">Equalizer and AutoEQ</string>
+    <string name="top_feature_equalizer_desc">Shape the sound yourself, or let the AutoEQ wizard tune it for your headphones.</string>
+    <string name="top_feature_wrapped">Wrapped</string>
+    <string name="top_feature_wrapped_desc">Your listening recap: top songs, artists, and habits, ready to share.</string>
+    <string name="top_feature_stats">Listening stats</string>
+    <string name="top_feature_stats_desc">See what you actually play most, week by week.</string>
+    <string name="top_feature_alarm_sleep">Music alarm and sleep timer</string>
+    <string name="top_feature_alarm_sleep_desc">Wake up to a song, or let the music fade out as you fall asleep. Both live in Player settings.</string>
+    <string name="top_feature_share_lyrics">Share lyrics as an image</string>
+    <string name="top_feature_share_lyrics_desc">Turn lyric lines into a card with the cover or your own photo. Open a song, show its lyrics, then tap share.</string>
+    <string name="top_feature_lyrics_language">Lyrics in your language</string>
+    <string name="top_feature_lyrics_language_desc">AI translation and romanization, so foreign lyrics are easy to follow and sing.</string>
+    <string name="top_feature_word_lyrics">Word-by-word lyrics</string>
+    <string name="top_feature_word_lyrics_desc">Lyrics that light up word by word when the timing is available. Pick the animation style in Appearance.</string>
+    <string name="top_feature_wavy_slider">Wavy seek bar</string>
+    <string name="top_feature_wavy_slider_desc">The seek bar that dances with the song. Choose its style in Appearance.</string>
+    <string name="top_feature_listen_together">Listen Together</string>
+    <string name="top_feature_listen_together_desc">Play the same queue with friends in a shared room.</string>
+    <string name="top_feature_neo_brutalism">Neo Brutalism theme</string>
+    <string name="top_feature_neo_brutalism_desc">Bold borders, hard shadows, and decorations everywhere. Light, dark, and pure black in Theme settings.</string>
 </resources>

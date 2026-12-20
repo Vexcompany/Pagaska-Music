@@ -85,6 +85,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
@@ -147,7 +148,7 @@ fun OnlineSearchScreen(
                     Text(
                         text = stringResource(R.string.parsed_from_link),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = neoPrimaryTextColor(),
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }

@@ -98,6 +98,7 @@ import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.LibraryPodcastsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -307,7 +308,7 @@ fun LibraryPodcastsScreen(
                                         podcastChannels.size,
                                     ),
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = neoSecondaryTextColor(),
                             )
                         }
                     }
@@ -387,7 +388,7 @@ fun LibraryPodcastsScreen(
                                         downloadedEpisodes.size,
                                     ),
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = neoSecondaryTextColor(),
                             )
                         }
                     }

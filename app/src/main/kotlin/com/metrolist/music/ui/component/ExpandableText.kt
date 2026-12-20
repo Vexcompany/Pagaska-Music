@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.metrolist.music.R
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 data class LinkSegment(
     val text: String,
@@ -44,7 +45,7 @@ fun ExpandableText(
     var isExpanded by rememberSaveable { mutableStateOf(false) }
     var hasOverflow by rememberSaveable { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
-    val linkColor = MaterialTheme.colorScheme.primary
+    val linkColor = neoPrimaryTextColor()
     val bodyColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     val annotatedText: AnnotatedString = remember(text, runs, linkColor) {
@@ -95,7 +96,7 @@ fun ExpandableText(
             Text(
                 text = stringResource(if (isExpanded) R.string.show_less else R.string.show_more),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = neoPrimaryTextColor(),
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .clickable { isExpanded = !isExpanded }

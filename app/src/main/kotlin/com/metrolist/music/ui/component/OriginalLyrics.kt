@@ -194,6 +194,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 /**
  * A composable function that displays lyrics for the currently playing song.
@@ -439,7 +440,7 @@ fun OriginalLyrics(
     val expressiveAccent =
         when (playerBackground) {
             PlayerBackgroundStyle.DEFAULT -> {
-                MaterialTheme.colorScheme.primary
+                neoPrimaryTextColor()
             }
 
             PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT -> {
@@ -1964,7 +1965,7 @@ fun OriginalLyrics(
                             Icon(
                                 painter = painterResource(id = R.drawable.share), // Use new share icon
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = neoPrimaryTextColor(),
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
@@ -1989,7 +1990,7 @@ fun OriginalLyrics(
                             Icon(
                                 painter = painterResource(id = R.drawable.share), // Use new share icon
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = neoPrimaryTextColor(),
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(

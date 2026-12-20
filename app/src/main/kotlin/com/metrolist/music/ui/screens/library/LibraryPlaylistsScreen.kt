@@ -97,6 +97,7 @@ import com.metrolist.music.viewmodels.LibraryPlaylistsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 private data class VisiblePlaylistItem(
     val key: String,
@@ -419,7 +420,7 @@ fun LibraryPlaylistsScreen(
                     visibleResults.count { !it.autoPlaylist },
                 ),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.secondary,
+                color = neoSecondaryTextColor(),
             )
 
             IconButton(

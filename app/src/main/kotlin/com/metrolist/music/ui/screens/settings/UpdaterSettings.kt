@@ -51,6 +51,7 @@ import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -198,7 +199,7 @@ fun UpdaterScreen(
                                 Icon(
                                     painter = painterResource(R.drawable.download),
                                     contentDescription = stringResource(R.string.update_available_title),
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = neoPrimaryTextColor(),
                                 )
                             }
                         },

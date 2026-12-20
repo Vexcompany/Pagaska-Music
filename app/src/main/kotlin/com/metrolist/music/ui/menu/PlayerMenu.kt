@@ -106,6 +106,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.round
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @Composable
 fun PlayerMenu(
@@ -268,13 +270,13 @@ fun PlayerMenu(
                         painter = painterResource(R.drawable.cast),
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = neoPrimaryTextColor(),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.casting_to, castDeviceName ?: ""),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = neoPrimaryTextColor(),
                     )
                 }
             }
@@ -962,7 +964,7 @@ fun ListenTogetherDialog(
                     Icon(
                         painter = painterResource(R.drawable.group),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = neoPrimaryTextColor(),
                         modifier = Modifier.size(48.dp),
                     )
                     Spacer(modifier = Modifier.height(16.dp))
@@ -970,7 +972,7 @@ fun ListenTogetherDialog(
                         text = stringResource(R.string.listen_together),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = neoPrimaryTextColor(),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -1040,7 +1042,7 @@ fun ListenTogetherDialog(
                     Icon(
                         painter = painterResource(R.drawable.group),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = neoPrimaryTextColor(),
                         modifier = Modifier.size(40.dp),
                     )
                     Spacer(modifier = Modifier.width(16.dp))
@@ -1049,7 +1051,7 @@ fun ListenTogetherDialog(
                             text = stringResource(R.string.manage_user),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = neoPrimaryTextColor(),
                         )
                         Text(
                             text = selectedUsername ?: "",
@@ -1183,7 +1185,7 @@ fun ListenTogetherDialog(
                         Icon(
                             painter = painterResource(R.drawable.crown),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(24.dp),
                         )
                         Spacer(modifier = Modifier.width(16.dp))
@@ -1192,7 +1194,7 @@ fun ListenTogetherDialog(
                                 text = stringResource(R.string.transfer_ownership),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Text(
                                 text = stringResource(R.string.transfer_ownership_desc),
@@ -1268,7 +1270,7 @@ fun ListenTogetherDialog(
                 Icon(
                     painter = painterResource(R.drawable.group),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = neoPrimaryTextColor(),
                     modifier = Modifier.size(40.dp),
                 )
                 Spacer(modifier = Modifier.width(16.dp))
@@ -1281,7 +1283,7 @@ fun ListenTogetherDialog(
                         },
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = neoPrimaryTextColor(),
                 )
             }
         }
@@ -1317,8 +1319,8 @@ fun ListenTogetherDialog(
                                     .background(
                                         color =
                                             when (connectionState) {
-                                                ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primary
-                                                ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.secondary
+                                                ConnectionState.CONNECTED -> neoPrimaryTextColor()
+                                                ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> neoSecondaryTextColor()
                                                 ConnectionState.ERROR -> MaterialTheme.colorScheme.error
                                                 ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.outline
                                             },
@@ -1339,8 +1341,8 @@ fun ListenTogetherDialog(
                             fontWeight = FontWeight.SemiBold,
                             color =
                                 when (connectionState) {
-                                    ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primary
-                                    ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.secondary
+                                    ConnectionState.CONNECTED -> neoPrimaryTextColor()
+                                    ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> neoSecondaryTextColor()
                                     ConnectionState.ERROR -> MaterialTheme.colorScheme.error
                                     ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
@@ -1429,7 +1431,7 @@ fun ListenTogetherDialog(
                             Text(
                                 text = stringResource(R.string.room_code),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = neoPrimaryTextColor(),
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
@@ -1439,7 +1441,7 @@ fun ListenTogetherDialog(
                                 Text(
                                     text = room.roomCode,
                                     style = MaterialTheme.typography.headlineLarge,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = neoPrimaryTextColor(),
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 6.sp,
                                 )
@@ -1517,7 +1519,7 @@ fun ListenTogetherDialog(
                             text = stringResource(R.string.connected_users, connectedUsers.size),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = neoPrimaryTextColor(),
                             modifier = Modifier.padding(bottom = 12.dp),
                         )
 
@@ -1615,7 +1617,7 @@ fun ListenTogetherDialog(
                                         fontWeight = if (user.userId == userId) FontWeight.Bold else FontWeight.Medium,
                                         color =
                                             if (user.isHost) {
-                                                MaterialTheme.colorScheme.primary
+                                                neoPrimaryTextColor()
                                             } else {
                                                 MaterialTheme.colorScheme.onSurface
                                             },
@@ -1629,13 +1631,13 @@ fun ListenTogetherDialog(
                                         Text(
                                             text = stringResource(R.string.host_label),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                            color = neoPrimaryTextColor(),
                                         )
                                     } else if (user.userId == userId) {
                                         Text(
                                             text = stringResource(R.string.you_label),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
+                                            color = neoSecondaryTextColor(),
                                         )
                                     }
                                 }
@@ -1654,7 +1656,7 @@ fun ListenTogetherDialog(
                             text = stringResource(R.string.pending_requests),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = neoPrimaryTextColor(),
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1711,7 +1713,7 @@ fun ListenTogetherDialog(
                                         Icon(
                                             painter = painterResource(R.drawable.check),
                                             contentDescription = stringResource(R.string.approve),
-                                            tint = MaterialTheme.colorScheme.primary,
+                                            tint = neoPrimaryTextColor(),
                                             modifier = Modifier.size(24.dp),
                                         )
                                     }
@@ -1741,7 +1743,7 @@ fun ListenTogetherDialog(
                             text = stringResource(R.string.pending_suggestions),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = neoPrimaryTextColor(),
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1769,7 +1771,7 @@ fun ListenTogetherDialog(
                                     Icon(
                                         painter = painterResource(R.drawable.queue_music),
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = neoPrimaryTextColor(),
                                         modifier = Modifier.size(24.dp),
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -1798,7 +1800,7 @@ fun ListenTogetherDialog(
                                         Icon(
                                             painter = painterResource(R.drawable.check),
                                             contentDescription = stringResource(R.string.approve),
-                                            tint = MaterialTheme.colorScheme.primary,
+                                            tint = neoPrimaryTextColor(),
                                             modifier = Modifier.size(24.dp),
                                         )
                                     }
@@ -1891,7 +1893,7 @@ fun ListenTogetherDialog(
                                 Icon(
                                     painterResource(R.drawable.person),
                                     null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = neoPrimaryTextColor(),
                                 )
                             },
                             trailingIcon = {
@@ -1905,9 +1907,9 @@ fun ListenTogetherDialog(
                             shape = RoundedCornerShape(12.dp),
                             colors =
                                 OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    focusedBorderColor = neoPrimaryTextColor(),
                                     unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                                    focusedLabelColor = MaterialTheme.colorScheme.primary,
+                                    focusedLabelColor = neoPrimaryTextColor(),
                                 ),
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -1918,7 +1920,7 @@ fun ListenTogetherDialog(
                             text = stringResource(R.string.join_existing_room),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = neoPrimaryTextColor(),
                         )
 
                         OutlinedTextField(
@@ -1937,16 +1939,16 @@ fun ListenTogetherDialog(
                                 Icon(
                                     painterResource(R.drawable.token),
                                     null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = neoPrimaryTextColor(),
                                 )
                             },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             colors =
                                 OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    focusedBorderColor = neoPrimaryTextColor(),
                                     unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                                    focusedLabelColor = MaterialTheme.colorScheme.primary,
+                                    focusedLabelColor = neoPrimaryTextColor(),
                                 ),
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -1967,7 +1969,7 @@ fun ListenTogetherDialog(
                                 Text(
                                     text = waitingForApprovalText,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = neoPrimaryTextColor(),
                                     fontWeight = FontWeight.Medium,
                                 )
                             }

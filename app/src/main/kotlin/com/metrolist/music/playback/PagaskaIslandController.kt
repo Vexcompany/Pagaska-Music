@@ -203,9 +203,6 @@ internal class PagaskaIslandController(
     private var bubbleDragging = false
     private var pillStartX = 0f
     private var pillStartY = 0f
-    private var pillStartLeft = 0
-    private var pillStartTop = 0
-    private var pillDragging = false
     private var miniStartX = 0f
     private var miniStartY = 0f
     private val islandPrefs by lazy { context.getSharedPreferences("pagaska_island_overlay", Context.MODE_PRIVATE) }
@@ -265,9 +262,11 @@ internal class PagaskaIslandController(
                 Triple(pref.first, pref.second, activePlayer)
             }.collect { (isEnabled, islandPosition, activePlayer) ->
                 enabled = isEnabled
-                if (position != islandPosition) {
-                    islandPrefs.edit().remove("island_x").remove("island_y").apply()
-                }
+                // Posisi pil besar tidak lagi bisa digeser (paten
+                // tengah-atas, keputusan Vex 19 Des): buang posisi
+                // geser lama supaya tidak hidup lagi. Posisi bola
+                // (bubble_x/bubble_y) tidak disentuh.
+                islandPrefs.edit().remove("island_x").remove("island_y").apply()
                 position = islandPosition
                 setPlayer(activePlayer)
                 if (!enabled) stopObservingLyrics()
@@ -712,14 +711,12 @@ internal class PagaskaIslandController(
         transportRow.addView(nextButton)
         card.addView(transportRow, LinearLayout.LayoutParams(-1, -2))
 
-        // Pil besar bisa di-drag seperti bola (pola yang sama: touch slop
-        // membedakan drag dari tap, batas area yang sama, posisi tersimpan
-        // di island_x/island_y). Listener ini hanya menerima sentuhan yang
-        // jatuh langsung di pil (judul/artis/padding); tombol dan SeekBar
-        // adalah child yang mengonsumsi sentuhannya sendiri, jadi drag
-        // tidak mengganggu kontrol. Swipe ke atas pada pil besar ->
-        // Sembunyi sampai lagu berikutnya (lihat handlePillDrag).
-        card.setOnTouchListener { _, event -> handlePillDrag(event) }
+        // Pil besar paten di tengah-atas dan tidak bisa digeser
+        // (keputusan Vex 19 Des): sentuhan di kartu hanya untuk
+        // swipe ke atas -> Sembunyi. Tombol dan SeekBar adalah
+        // child yang mengonsumsi sentuhannya sendiri, jadi gestur
+        // ini tidak mengganggu kontrol.
+        card.setOnTouchListener { _, event -> handlePillTouch(event) }
 
         // Aksesibilitas (TalkBack): OnTouchListener yang mengembalikan
         // true mematikan OnClickListener untuk sentuhan, tapi TalkBack
@@ -934,6 +931,9 @@ internal class PagaskaIslandController(
         // render() memanggil ini tiap event player; animasi masuk hanya
         // saat benar-benar pindah mode, bukan tiap render.
         if (transition) pillView?.let { animateModeIn(it, anchorTop = true) }
+        // Semua jalur masuk pil besar (tap pil kecil, kembali dari
+        // lockscreen, rotasi) selalu paten tengah-atas.
+        updateWindowPosition()
         updateEqualizer()
         root?.post { root?.let { view -> params?.let { runCatching { windowManager.updateViewLayout(view, it) } } } }
     }
@@ -985,8 +985,7 @@ internal class PagaskaIslandController(
     /**
      * Pil kecil nempel atas-tengah di bawah status bar/cutout, seperti
      * dynamic island referensi. Tidak di-drag dan tidak mengikuti
-     * preset posisi (preset tetap berlaku untuk posisi awal pil
-     * besar). Gravity CENTER_HORIZONTAL menjaga pil tetap di tengah
+     * preset posisi (preset posisi tidak berlaku untuk pil mana pun). Gravity CENTER_HORIZONTAL menjaga pil tetap di tengah
      * saat lebarnya berubah karena nama lagu muncul/bergeser hilang.
      */
     private fun positionMiniPill() {
@@ -1775,101 +1774,32 @@ internal class PagaskaIslandController(
     }
 
     /**
-     * Drag pil besar — pola yang sama dengan [handleBubbleDrag]:
-     * touch slop membedakan drag dari tap, batas area yang sama
-     * (atas = topClearancePx, di bawah status bar/cutout + dp(12)),
-     * posisi tersimpan ke island_x/island_y saat drag selesai.
-     * Bedanya dengan bola: pil tidak snap ke tepi kiri/kanan saat
-     * dilepas (tetap di tempat dijatuhkan). Swipe ke atas yang jelas
-     * (perpindahan vertikal melewati ambang 48dp dan dominan
-     * vertikal) Sembunyi sampai lagu berikutnya alih-alih memindah
-     * pil — konsekuensinya, menyeret pil jauh ke atas untuk reposisi
-     * akan menyembunyikan Island; reposisi ke atas dilakukan dengan
-     * drag pendek bertahap (di bawah ambang per usapan), drag
-     * menyamping/bawah bebas. Tap tanpa drag pada pil tidak melakukan
-     * apa-apa (bola lewat tombol Bubble, pil kecil lewat tap di
-     * luar).
-     * Lebar/tinggi yang dipakai adalah window (shell) karena params.x/y
-     * mengatur posisi window, bukan pil di dalamnya.
+     * Sentuhan pil besar: cermin [handleMiniTouch]. Pil besar paten
+     * di tengah-atas dan TIDAK bisa digeser (keputusan Vex 19 Des);
+     * satu-satunya gestur adalah swipe ke atas yang jelas ->
+     * Sembunyi sampai lagu berikutnya. Params window tidak pernah
+     * disentuh di sini, jadi swipe Sembunyi secara konstruksi
+     * tidak bisa mengubah posisi pil, termasuk saat ACTION_CANCEL.
+     * Tap tanpa gestur tidak melakukan apa-apa (bola lewat tombol
+     * Bubble, pil kecil lewat tap di luar). Hanya mode bola yang
+     * boleh digeser (lihat [handleBubbleDrag]).
      */
-    private fun handlePillDrag(event: MotionEvent): Boolean {
+    private fun handlePillTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val window = params ?: return true
-                // render()/updateWindowPosition() selalu memasang gravity
-                // TOP|START sebelum kartu bisa disentuh; normalisasi ini
-                // hanya jaga-jaga bila gravity masih CENTER_HORIZONTAL
-                // (params.x saat itu berarti offset dari tengah, bukan kiri).
-                if (window.gravity != (Gravity.TOP or Gravity.START)) {
-                    val area = PagaskaIslandGeometry.read(context, windowManager, root)
-                    val viewWidth = root?.width?.takeIf { it > 0 } ?: dp(262)
-                    window.gravity = Gravity.TOP or Gravity.START
-                    window.x = ((area.widthPx - viewWidth) / 2).coerceAtLeast(0)
-                    window.y = area.topClearancePx(dp(12))
-                }
                 pillStartX = event.rawX
                 pillStartY = event.rawY
-                pillStartLeft = window.x
-                pillStartTop = window.y
-                pillDragging = false
                 return true
             }
-            MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_UP -> {
                 val dx = (event.rawX - pillStartX).roundToInt()
                 val dy = (event.rawY - pillStartY).roundToInt()
-                val slop = ViewConfiguration.get(context).scaledTouchSlop
-                if (!pillDragging && (abs(dx) > slop || abs(dy) > slop)) pillDragging = true
-                if (pillDragging) {
-                    val window = params ?: return true
-                    val area = PagaskaIslandGeometry.read(context, windowManager, root)
-                    val viewWidth = root?.width?.takeIf { it > 0 } ?: dp(262)
-                    val viewHeight = root?.height?.takeIf { it > 0 } ?: dp(144)
-                    val topOffset = area.topClearancePx(dp(12))
-                    window.x = (pillStartLeft + dx)
-                        .coerceIn(0, (area.widthPx - viewWidth).coerceAtLeast(0))
-                    window.y = (pillStartTop + dy)
-                        .coerceIn(topOffset, (area.heightPx - viewHeight).coerceAtLeast(topOffset))
-                    root?.let { shell -> runCatching { windowManager.updateViewLayout(shell, window) } }
+                if (dy < -dp(48) && abs(dy) > abs(dx) * 1.2f) {
+                    hideIslandUntilNextTrack()
                 }
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (pillDragging) {
-                    val dx = (event.rawX - pillStartX).roundToInt()
-                    val dy = (event.rawY - pillStartY).roundToInt()
-                    if (event.actionMasked == MotionEvent.ACTION_UP &&
-                        dy < -dp(48) && abs(dy) > abs(dx) * 1.2f
-                    ) {
-                        // Swipe ke atas: Sembunyi sampai lagu
-                        // berikutnya, posisi pil besar tidak disimpan.
-                        hideIslandUntilNextTrack()
-                    } else if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        // Simpan hanya saat drag selesai (bukan tiap MOVE,
-                        // seperti bubble) — dan hanya di ACTION_UP, bukan
-                        // ACTION_CANCEL (drag dibatalkan sistem = jangan
-                        // simpan posisi setengah jalan).
-                        val window = params
-                        if (window != null) {
-                            val area = PagaskaIslandGeometry.read(context, windowManager, root)
-                            val viewWidth = root?.width?.takeIf { it > 0 } ?: dp(262)
-                            val viewHeight = root?.height?.takeIf { it > 0 } ?: dp(144)
-                            val topOffset = area.topClearancePx(dp(12))
-                            window.x = window.x.coerceIn(0, (area.widthPx - viewWidth).coerceAtLeast(0))
-                            window.y = window.y.coerceIn(topOffset, (area.heightPx - viewHeight).coerceAtLeast(topOffset))
-                            root?.let { shell -> runCatching { windowManager.updateViewLayout(shell, window) } }
-                            islandPrefs.edit()
-                                .putInt("island_x", window.x)
-                                .putInt("island_y", window.y)
-                                .apply()
-                        }
-                    }
-                }
-                // Tap tanpa drag pada pil besar: tidak ada aksi (lihat
-                // doc di atas); bola lewat tombol Bubble, pil kecil
-                // lewat tap di luar, Sembunyi lewat swipe atas.
-                pillDragging = false
-                return true
-            }
+            MotionEvent.ACTION_CANCEL -> return true
         }
         return true
     }
@@ -2045,49 +1975,20 @@ internal class PagaskaIslandController(
         }
     }
 
+    /**
+     * Pil besar paten di tengah-atas, persis seperti pil kecil
+     * ([positionMiniPill]): gravity CENTER_HORIZONTAL menjaga pil
+     * tetap di tengah berapa pun lebarnya, dan posisi geser lama
+     * (island_x/island_y) maupun preset posisi tidak lagi dibaca.
+     * Hanya mode bola yang posisinya bebas.
+     */
     private fun updateWindowPosition() {
         val view = root ?: return
         val window = params ?: return
-        // Hanya pil besar yang posisinya diatur di sini; bola diatur
-        // showBubble(), pil kecil diatur positionMiniPill().
         if (mode != IslandMode.PILL) return
-        // Jangan tarik pil kembali ke posisi tersimpan saat drag sedang
-        // berjalan: render() bisa terpanggil dari event player di tengah
-        // drag, dan updateWindowPosition() di bawah akan menimpa posisi
-        // drag dengan posisi tersimpan lama. Handler drag sendiri yang
-        // mengatur posisi selama drag; posisi baru disimpan saat dilepas.
-        if (pillDragging) return
-        if (islandPrefs.contains("island_x") && islandPrefs.contains("island_y")) {
-            val area = PagaskaIslandGeometry.read(context, windowManager, view)
-            val viewWidth = view.width.takeIf { it > 0 } ?: dp(262)
-            val viewHeight = view.height.takeIf { it > 0 } ?: dp(144)
-            // Cabang ini dulunya mati (tidak ada penulis island_x /
-            // island_y di repo); sejak pil bisa di-drag, handlePillDrag
-            // menulis kedua kunci itu saat drag selesai, jadi posisi
-            // tersimpan dipakai tiap pil muncul kembali. Posisi Y
-            // tersimpan pun tidak boleh naik melewati batas atas yang sama.
-            val topOffset = area.topClearancePx(dp(12))
-            window.gravity = Gravity.TOP or Gravity.START
-            window.x = islandPrefs.getInt("island_x", 0)
-                .coerceIn(0, (area.widthPx - viewWidth).coerceAtLeast(0))
-            window.y = islandPrefs.getInt("island_y", topOffset)
-                .coerceIn(topOffset, (area.heightPx - viewHeight).coerceAtLeast(topOffset))
-            runCatching { windowManager.updateViewLayout(view, window) }
-            return
-        }
         val area = PagaskaIslandGeometry.read(context, windowManager, view)
-        val viewWidth = view.width.takeIf { it > 0 } ?: dp(262)
-        window.gravity = Gravity.TOP or Gravity.START
-        window.x = when (position) {
-            "TOP_LEFT" -> dp(12)
-            "TOP_RIGHT" -> (area.widthPx - viewWidth - dp(12)).coerceAtLeast(0)
-            else -> ((area.topCutout?.centerX() ?: (area.widthPx / 2)) - viewWidth / 2)
-                .coerceIn(0, (area.widthPx - viewWidth).coerceAtLeast(0))
-        }
-        // Akar bug: topCutout.top selalu 0 (rect punch-hole mulai dari tepi
-        // atas layar), jadi pil menempel tepi atas dan menimpa status bar.
-        // Turunkan pil sampai di bawah status bar DAN di bawah cutout,
-        // ditambah margin dp(12) agar konsisten dengan margin X di atas.
+        window.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        window.x = 0
         window.y = area.topClearancePx(dp(12))
         runCatching { windowManager.updateViewLayout(view, window) }
     }

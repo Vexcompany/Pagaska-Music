@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.music.R
 import com.metrolist.music.constants.PlaylistSongSortType
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @Composable
 inline fun <reified T : Enum<T>> SortHeader(
@@ -50,7 +51,7 @@ inline fun <reified T : Enum<T>> SortHeader(
     ) {
         Text(
             text = stringResource(sortTypeText(sortType)),
-            color = MaterialTheme.colorScheme.primary,
+            color = neoPrimaryTextColor(),
             style = MaterialTheme.typography.labelLarge,
             modifier =
             Modifier
@@ -102,7 +103,7 @@ inline fun <reified T : Enum<T>> SortHeader(
         if (sortType != PlaylistSongSortType.CUSTOM && showDescending == true) {
             ResizableIconButton(
                 icon = if (sortDescending) R.drawable.arrow_downward else R.drawable.arrow_upward,
-                color = MaterialTheme.colorScheme.primary,
+                color = neoPrimaryTextColor(),
                 modifier =
                 Modifier
                     .size(32.dp)

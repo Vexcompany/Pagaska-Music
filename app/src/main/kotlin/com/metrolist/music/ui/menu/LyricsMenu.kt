@@ -89,6 +89,7 @@ import com.metrolist.music.constants.OpenRouterDefaultModel
 import com.metrolist.music.constants.OpenRouterModelKey
 import com.metrolist.music.constants.DeeplFormalityKey
 import com.metrolist.music.utils.rememberPreference
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -307,14 +308,14 @@ fun LyricsMenu(
                             Text(
                                 text = result.providerName,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = neoSecondaryTextColor(),
                                 maxLines = 1,
                             )
                             if (result.lyrics.startsWith("[")) {
                                 Icon(
                                     painter = painterResource(R.drawable.sync),
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
+                                    tint = neoSecondaryTextColor(),
                                     modifier =
                                     Modifier
                                         .padding(start = 4.dp)

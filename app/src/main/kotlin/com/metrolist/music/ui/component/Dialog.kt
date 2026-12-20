@@ -63,6 +63,8 @@ import com.metrolist.music.ui.screens.settings.AccountSettings
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.neoDialog
 import kotlinx.coroutines.delay
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @Composable
 fun DefaultDialog(
@@ -124,7 +126,7 @@ fun DefaultDialog(
                     FlowRow(
                         modifier = Modifier.align(Alignment.End),
                     ) {
-                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
+                        CompositionLocalProvider(LocalContentColor provides neoPrimaryTextColor()) {
                             ProvideTextStyle(
                                 value = MaterialTheme.typography.labelLarge,
                             ) {
@@ -279,7 +281,7 @@ fun InfoLabel(text: String) =
         Icon(
             painter = painterResource(id = R.drawable.info),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = neoSecondaryTextColor(),
             modifier = Modifier.padding(4.dp),
         )
         Text(

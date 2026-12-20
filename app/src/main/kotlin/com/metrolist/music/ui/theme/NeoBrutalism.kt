@@ -63,6 +63,19 @@ object NeoBrutalismPalette {
     val LimeDark = Color(0xFF9BD83D)
     val Pink = Color(0xFFFF70A6)
     /**
+     * Accent colors dark enough to read as small text/icons on light
+     * surfaces. The bright Yellow/Lime/Pink fills measure only
+     * 1.27/1.31/2.59:1 on white, and even YellowDark/LimeDark stay
+     * under 1.8:1, so they must never be small foreground in light
+     * theme. These keep the same hues at 6.14/6.34/6.04:1 on white
+     * and still pass 4.5:1 on the darkest cream container. Use via
+     * [neoPrimaryTextColor] and friends, which keep the bright
+     * accents in dark theme where they already read well.
+     */
+    val YellowTextLight = Color(0xFF6E6216)
+    val LimeTextLight = Color(0xFF3F6B00)
+    val PinkTextLight = Color(0xFFBE185D)
+    /**
      * Hard-shadow color in dark mode. Ink (#111111) on a dark surface
      * (#171717 / #101010 / pure black) is practically invisible, so the
      * shadow uses a darkened yellow instead: clearly visible against dark
@@ -79,6 +92,26 @@ object NeoBrutalismPalette {
     val OnDark = Color(0xFFF8F6E9)
     val OnDarkMuted = Color(0xFFD0CEC5)
 }
+
+/**
+ * Readable accent foreground (small text and icons) for the current
+ * app theme: bright Yellow in dark theme, [NeoBrutalismPalette.YellowTextLight]
+ * in light theme. Fills, borders and slider tracks keep using the
+ * bright palette colors; only foreground goes through here.
+ */
+@Composable
+fun neoPrimaryTextColor(): Color =
+    if (isPagaskaDarkTheme()) NeoBrutalismPalette.Yellow else NeoBrutalismPalette.YellowTextLight
+
+/** Lime counterpart of [neoPrimaryTextColor]. */
+@Composable
+fun neoSecondaryTextColor(): Color =
+    if (isPagaskaDarkTheme()) NeoBrutalismPalette.Lime else NeoBrutalismPalette.LimeTextLight
+
+/** Pink counterpart of [neoPrimaryTextColor]. */
+@Composable
+fun neoTertiaryTextColor(): Color =
+    if (isPagaskaDarkTheme()) NeoBrutalismPalette.Pink else NeoBrutalismPalette.PinkTextLight
 
 object NeoBrutalismMetrics {
     val Border: Dp = 2.dp

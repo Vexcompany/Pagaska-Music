@@ -48,6 +48,7 @@ import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.R
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 private const val PAGASKA_INSTAGRAM = "https://www.instagram.com/pagaska_"
 private const val PAGASKA_TIKTOK = "https://www.tiktok.com/@gala.taksaka"
@@ -95,7 +96,7 @@ fun AboutScreen(
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)) {
-                            Text(BuildConfig.VERSION_NAME, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text(BuildConfig.VERSION_NAME, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = neoPrimaryTextColor(), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                         }
                         Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)) {
                             Text(BuildConfig.ARCHITECTURE.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
@@ -121,7 +122,7 @@ fun AboutScreen(
                         Text("Vex Nakamura", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black)
                         Text("(Giovanni Adhi Pratama)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(4.dp))
-                        Text(stringResource(R.string.credits_lead_developer), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.credits_lead_developer), style = MaterialTheme.typography.titleMedium, color = neoPrimaryTextColor(), fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(4.dp))
                         Text("Alumni Koordinator Infokom Generasi 2", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

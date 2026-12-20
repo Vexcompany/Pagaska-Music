@@ -98,6 +98,7 @@ import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.makeTimeString
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.AlbumViewModel
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -238,7 +239,7 @@ fun AlbumScreen(
                             fontWeight = FontWeight.Normal,
                             textAlign = TextAlign.Center,
                         ),
-                        color = MaterialTheme.colorScheme.secondary,
+                        color = neoSecondaryTextColor(),
                         maxLines = Int.MAX_VALUE,
                         modifier = Modifier.fillMaxWidth(),
                     )
