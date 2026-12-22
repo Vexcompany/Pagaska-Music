@@ -10,6 +10,7 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.net.URL
+import java.util.Base64
 import java.util.Properties
 import javax.inject.Inject
 
@@ -438,7 +439,7 @@ abstract class DecodePagaskaBase64ResTask : DefaultTask() {
                 val relative = encoded.relativeTo(input).path.removeSuffix(".b64")
                 val target = output.resolve(relative)
                 target.parentFile.mkdirs()
-                val bytes = java.util.Base64.getMimeDecoder()
+                val bytes = Base64.getMimeDecoder()
                     .decode(encoded.readText(Charsets.US_ASCII))
                 target.writeBytes(bytes)
             }
