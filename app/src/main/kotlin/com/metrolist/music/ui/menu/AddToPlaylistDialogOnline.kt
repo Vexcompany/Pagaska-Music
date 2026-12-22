@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -50,6 +49,7 @@ import com.metrolist.music.ui.component.CreatePlaylistDialog
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.ListDialog
 import com.metrolist.music.ui.component.ListItem
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.PlaylistListItem
 import com.metrolist.music.ui.component.SortHeader
 import com.metrolist.music.utils.rememberEnumPreference
@@ -449,7 +449,7 @@ fun AddToPlaylistDialogOnline(
         DefaultDialog(
             title = { Text(stringResource(R.string.duplicates)) },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showDuplicateDialog = false
                         onDismiss()
@@ -467,7 +467,7 @@ fun AddToPlaylistDialogOnline(
                     Text(stringResource(R.string.skip_duplicates))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showDuplicateDialog = false
                         onDismiss()
@@ -479,7 +479,7 @@ fun AddToPlaylistDialogOnline(
                     Text(stringResource(R.string.add_anyway))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showDuplicateDialog = false
                     }

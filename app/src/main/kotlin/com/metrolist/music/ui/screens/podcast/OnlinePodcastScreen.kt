@@ -68,6 +68,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.metrolist.music.ui.component.PagaskaOutlinedButton
 import com.metrolist.music.ui.utils.resize
 import com.metrolist.innertube.models.PodcastItem
 import timber.log.Timber
@@ -382,7 +383,7 @@ private fun PodcastHeader(
                 )
             }
 
-            OutlinedButton(
+            PagaskaOutlinedButton(
                 onClick = onViewChannelClick,
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.height(40.dp)

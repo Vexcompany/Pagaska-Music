@@ -6,6 +6,12 @@
 package com.metrolist.music.ui.screens.settings
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
@@ -32,7 +38,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -42,6 +47,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.navigation.NavController
 import com.metrolist.music.LocalDatabase
@@ -68,6 +75,9 @@ import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.constants.HideYoutubeShortsKey
 import com.metrolist.music.constants.LanguageCodeToName
+import com.metrolist.music.constants.LockScreenBackgroundDimKey
+import com.metrolist.music.constants.LockScreenBackgroundKey
+import com.metrolist.music.constants.LockScreenBackgroundMode
 import com.metrolist.music.constants.LyricsLockScreenKey
 import com.metrolist.music.constants.LyricsProviderOrderKey
 import com.metrolist.music.constants.ProxyEnabledKey
@@ -83,6 +93,7 @@ import com.metrolist.music.constants.ShowArtistDescriptionKey
 import com.metrolist.music.constants.ShowMostStatsPlaylistsKey
 import com.metrolist.music.constants.ShowArtistSubscriberCountKey
 import com.metrolist.music.constants.ShowMonthlyListenersKey
+import com.metrolist.music.constants.MemoryNotificationKey
 import com.metrolist.music.constants.ShowWrappedCardKey
 import com.metrolist.music.constants.TopSize
 import com.metrolist.music.ui.component.EnumDialog
@@ -92,11 +103,19 @@ import com.metrolist.music.ui.component.Material3SettingsItem
 import com.metrolist.music.ui.component.DraggableLyricsProviderItem
 import com.metrolist.music.ui.component.DraggableLyricsProviderList
 import com.metrolist.music.lyrics.LyricsProviderRegistry
+import com.metrolist.music.ui.component.PagaskaTextButton
+import com.metrolist.music.ui.component.decodeLyricsSharePhoto
+import com.metrolist.music.ui.screens.lockscreen.LockScreenPhotoCropDialog
+import com.metrolist.music.ui.screens.lockscreen.deleteLockScreenPhoto
+import com.metrolist.music.ui.screens.lockscreen.hasLockScreenPhoto
+import com.metrolist.music.ui.screens.lockscreen.saveLockScreenPhoto
 import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
+import java.io.File
 import java.net.Proxy
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,6 +147,10 @@ fun ContentSettings(
     val (enableLyricsPlus, onEnableLyricsPlusChange) = rememberPreference(key = EnableLyricsPlus, defaultValue = true)
     val (lyricsLockScreen, onLyricsLockScreenChange) =
         rememberPreference(key = LyricsLockScreenKey, defaultValue = false)
+    val (lockScreenBackground, onLockScreenBackgroundChange) =
+        rememberEnumPreference(key = LockScreenBackgroundKey, defaultValue = LockScreenBackgroundMode.BLACK)
+    val (lockScreenBackgroundDim, onLockScreenBackgroundDimChange) =
+        rememberPreference(key = LockScreenBackgroundDimKey, defaultValue = 0.30f)
     val (lyricsProviderOrder, onLyricsProviderOrderChange) = rememberPreference(
         key = LyricsProviderOrderKey,
         defaultValue = LyricsProviderRegistry.serializeProviderOrder(LyricsProviderRegistry.getDefaultProviderOrder())
@@ -135,6 +158,8 @@ fun ContentSettings(
     val (lengthTop, onLengthTopChange) = rememberPreference(key = TopSize, defaultValue = "50")
     val (quickPicks, onQuickPicksChange) = rememberEnumPreference(key = QuickPicksKey, defaultValue = QuickPicks.QUICK_PICKS)
     val (showWrappedCard, onShowWrappedCardChange) = rememberPreference(key = ShowWrappedCardKey, defaultValue = false)
+    val (memoryNotification, onMemoryNotificationChange) =
+        rememberPreference(key = MemoryNotificationKey, defaultValue = true)
     val (showMostStatsPlaylists, onShowMostStatsPlaylistsChange) =
         rememberPreference(key = ShowMostStatsPlaylistsKey, defaultValue = true)
     val (randomizeHomeOrder, onRandomizeHomeOrderChange) = rememberPreference(
@@ -277,7 +302,7 @@ fun ContentSettings(
                 }
             },
             confirmButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         onProxyUrlChange(tempProxyUrl)
                         onProxyUsernameChange(if (authEnabled) tempProxyUsername else "")
@@ -289,7 +314,7 @@ fun ContentSettings(
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
+                PagaskaTextButton(onClick = {
                     showProxyConfigurationDialog = false
                 }) {
                     Text(stringResource(R.string.cancel))
@@ -533,7 +558,7 @@ fun ContentSettings(
                 }
             },
             confirmButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showProviderSelectionDialog = false }
                 ) {
                     Text(stringResource(R.string.close))
@@ -591,7 +616,7 @@ fun ContentSettings(
                 }
             },
             confirmButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         onLengthTopChange(tempLength.toInt().toString())
                         showTopLengthDialog = false
@@ -600,6 +625,96 @@ fun ContentSettings(
                     Text(stringResource(R.string.save))
                 }
             }
+        )
+    }
+
+    // Lock screen background: mode picker + own-photo flow (photo picker /
+    // camera, same pattern as Bagikan Lirik Foto; no broad media permission).
+    var showLockScreenBackgroundDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    if (showLockScreenBackgroundDialog) {
+        EnumDialog(
+            onDismiss = { showLockScreenBackgroundDialog = false },
+            onSelect = {
+                onLockScreenBackgroundChange(it)
+                showLockScreenBackgroundDialog = false
+            },
+            title = stringResource(R.string.lock_screen_background),
+            current = lockScreenBackground,
+            values = LockScreenBackgroundMode.values().toList(),
+            valueText = {
+                when (it) {
+                    LockScreenBackgroundMode.BLACK ->
+                        stringResource(R.string.lock_screen_background_black)
+                    LockScreenBackgroundMode.WALLPAPER ->
+                        stringResource(R.string.lock_screen_background_wallpaper)
+                    LockScreenBackgroundMode.PHOTO ->
+                        stringResource(R.string.lock_screen_background_photo)
+                    LockScreenBackgroundMode.COVER ->
+                        stringResource(R.string.lock_screen_background_cover)
+                }
+            }
+        )
+    }
+
+    val lockScreenScope = rememberCoroutineScope()
+    var lockScreenCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var lockScreenPhotoVersion by remember { mutableStateOf(0) }
+    val lockScreenPhotoFailedStr = stringResource(R.string.lock_screen_background_photo_failed)
+    var pendingLockScreenCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingLockScreenCameraFile by remember { mutableStateOf<File?>(null) }
+
+    fun applyLockScreenPhoto(
+        uri: Uri,
+        deleteSourceAfter: Boolean,
+    ) {
+        lockScreenScope.launch {
+            val bitmap = decodeLyricsSharePhoto(context, uri)
+            if (deleteSourceAfter) {
+                pendingLockScreenCameraFile?.delete()
+                pendingLockScreenCameraFile = null
+            }
+            if (bitmap == null) {
+                Toast.makeText(context, lockScreenPhotoFailedStr, Toast.LENGTH_SHORT).show()
+            } else {
+                lockScreenCropBitmap = bitmap
+            }
+        }
+    }
+
+    val lockScreenPhotoPickerLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) applyLockScreenPhoto(uri, deleteSourceAfter = false)
+        }
+    val lockScreenCameraLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val uri = pendingLockScreenCameraUri
+            pendingLockScreenCameraUri = null
+            if (success && uri != null) {
+                applyLockScreenPhoto(uri, deleteSourceAfter = true)
+            } else {
+                pendingLockScreenCameraFile?.delete()
+                pendingLockScreenCameraFile = null
+            }
+        }
+
+    lockScreenCropBitmap?.let { bitmap ->
+        LockScreenPhotoCropDialog(
+            bitmap = bitmap,
+            onDismiss = { lockScreenCropBitmap = null },
+            onConfirm = { transform ->
+                lockScreenCropBitmap = null
+                lockScreenScope.launch {
+                    val saved = saveLockScreenPhoto(context, bitmap, transform)
+                    if (saved) {
+                        onLockScreenBackgroundChange(LockScreenBackgroundMode.PHOTO)
+                        lockScreenPhotoVersion++
+                    } else {
+                        Toast.makeText(context, lockScreenPhotoFailedStr, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
         )
     }
 
@@ -669,7 +784,7 @@ fun ContentSettings(
                 }
             },
             confirmButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showProviderPriorityDialog = false }
                 ) {
                     Text(stringResource(R.string.close))
@@ -1006,6 +1121,93 @@ fun ContentSettings(
                         )
                     },
                 )
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.lyrics),
+                    title = { Text(stringResource(R.string.lock_screen_background)) },
+                    description = {
+                        Text(
+                            when (lockScreenBackground) {
+                                LockScreenBackgroundMode.BLACK ->
+                                    stringResource(R.string.lock_screen_background_black)
+                                LockScreenBackgroundMode.WALLPAPER ->
+                                    stringResource(R.string.lock_screen_background_wallpaper)
+                                LockScreenBackgroundMode.PHOTO ->
+                                    stringResource(R.string.lock_screen_background_photo)
+                                LockScreenBackgroundMode.COVER ->
+                                    stringResource(R.string.lock_screen_background_cover)
+                            }
+                        )
+                    },
+                    onClick = { showLockScreenBackgroundDialog = true },
+                )
+                if (lockScreenBackground == LockScreenBackgroundMode.PHOTO) {
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.lyrics),
+                        title = { Text(stringResource(R.string.lock_screen_background_choose_photo)) },
+                        description = {
+                            Text(stringResource(R.string.lock_screen_background_photo_desc))
+                        },
+                        onClick = {
+                            lockScreenPhotoPickerLauncher.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                ),
+                            )
+                        },
+                    )
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.lyrics),
+                        title = { Text(stringResource(R.string.lock_screen_background_take_photo)) },
+                        onClick = {
+                            runCatching {
+                                val file = File(context.cacheDir, "lockscreen_camera.jpg")
+                                val uri =
+                                    FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.FileProvider",
+                                        file,
+                                    )
+                                pendingLockScreenCameraFile = file
+                                pendingLockScreenCameraUri = uri
+                                lockScreenCameraLauncher.launch(uri)
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    lockScreenPhotoFailedStr,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    )
+                    // lockScreenPhotoVersion read so this row refreshes
+                    // after a photo is saved or removed.
+                    if (lockScreenPhotoVersion >= 0 && hasLockScreenPhoto(context)) {
+                        Material3SettingsItem(
+                            icon = painterResource(R.drawable.lyrics),
+                            title = { Text(stringResource(R.string.lock_screen_background_remove_photo)) },
+                            onClick = {
+                                deleteLockScreenPhoto(context)
+                                lockScreenPhotoVersion++
+                            },
+                        )
+                    }
+                }
+                if (lockScreenBackground != LockScreenBackgroundMode.BLACK) {
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.lyrics),
+                        title = { Text(stringResource(R.string.lock_screen_background_dim)) },
+                        description = {
+                            Column {
+                                Text(stringResource(R.string.lock_screen_background_dim_desc))
+                                Slider(
+                                    value = lockScreenBackgroundDim,
+                                    onValueChange = onLockScreenBackgroundDimChange,
+                                    valueRange = 0f..0.8f,
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -1056,6 +1258,43 @@ fun ContentSettings(
                         )
                     },
                     onClick = { onShowWrappedCardChange(!showWrappedCard) }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.replay),
+                    title = { Text(stringResource(R.string.memory_notification)) },
+                    description = { Text(stringResource(R.string.memory_notification_desc)) },
+                    trailingContent = {
+                        Switch(
+                            colors = neoSwitchColors(),
+                            checked = memoryNotification,
+                            onCheckedChange = { enabled ->
+                                onMemoryNotificationChange(enabled)
+                                if (enabled) {
+                                    com.metrolist.music.memory.MemoryTimeMachine.scheduleNextCheck(context)
+                                } else {
+                                    com.metrolist.music.memory.MemoryTimeMachine.cancel(context)
+                                }
+                            },
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (memoryNotification) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = {
+                        val enabled = !memoryNotification
+                        onMemoryNotificationChange(enabled)
+                        if (enabled) {
+                            com.metrolist.music.memory.MemoryTimeMachine.scheduleNextCheck(context)
+                        } else {
+                            com.metrolist.music.memory.MemoryTimeMachine.cancel(context)
+                        }
+                    }
                 )
             )
         )

@@ -65,6 +65,10 @@ class PlaylistWidgetManager @Inject constructor(
     private var cachedRoundedAlbumArt: Bitmap? = null
     @Volatile
     private var cachedRoundedSource: Bitmap? = null
+    @Volatile
+    private var cachedBlurredArt: Bitmap? = null
+    @Volatile
+    private var cachedBlurredSource: Bitmap? = null
     private val fallbackArtworkCache = ConcurrentHashMap<FallbackArtworkKey, Bitmap>()
     private val roundedAppIconCache = ConcurrentHashMap<Int, Bitmap>()
 
@@ -254,6 +258,7 @@ class PlaylistWidgetManager @Inject constructor(
         views.setTextViewText(R.id.widget_playlist_artist_name, artist)
 
         if (albumArt != null) {
+            views.setImageViewBitmap(R.id.widget_playlist_bg_art, getBlurredAlbumArt(albumArt))
             views.setImageViewBitmap(R.id.widget_playlist_album_art, getRoundedAlbumArt(albumArt))
         } else {
             views.setImageViewBitmap(R.id.widget_playlist_album_art, getRoundedAppIcon(36f))
@@ -509,6 +514,14 @@ class PlaylistWidgetManager @Inject constructor(
         }
 
         return cachedAlbumArt
+    }
+
+    private fun getBlurredAlbumArt(albumArt: Bitmap): Bitmap {
+        cachedBlurredArt?.takeIf { cachedBlurredSource === albumArt }?.let { return it }
+        val blurred = blurredWidgetBackground(albumArt)
+        cachedBlurredSource = albumArt
+        cachedBlurredArt = blurred
+        return blurred
     }
 
     private fun getRoundedAlbumArt(albumArt: Bitmap): Bitmap {

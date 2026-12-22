@@ -28,11 +28,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -62,6 +60,8 @@ import com.metrolist.music.playback.alarm.MusicAlarmStore
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.component.PagaskaOutlinedButton
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.isPagaskaDarkTheme
@@ -298,10 +298,10 @@ private fun AlarmTimePickerDialog(
         title = { Text(title) },
         onDismiss = onDismiss,
         buttons = {
-            TextButton(onClick = onDismiss) {
+            PagaskaTextButton(onClick = onDismiss) {
                 Text(stringResource(android.R.string.cancel))
             }
-            TextButton(onClick = { onConfirm(timePickerState.hour, timePickerState.minute) }) {
+            PagaskaTextButton(onClick = { onConfirm(timePickerState.hour, timePickerState.minute) }) {
                 Text(stringResource(android.R.string.ok))
             }
         }
@@ -378,7 +378,7 @@ private fun AlarmEditorDialog(
             onDismiss = { showPlaylistDialog = false },
             title = { Text(stringResource(R.string.alarm_playlist)) },
             buttons = {
-                TextButton(onClick = { showPlaylistDialog = false }) {
+                PagaskaTextButton(onClick = { showPlaylistDialog = false }) {
                     Text(stringResource(android.R.string.ok))
                 }
             }
@@ -461,18 +461,18 @@ private fun AlarmEditorDialog(
             )
         },
         buttons = {
-            TextButton(onClick = onDismiss) {
+            PagaskaTextButton(onClick = onDismiss) {
                 Text(stringResource(android.R.string.cancel))
             }
-            TextButton(
+            PagaskaTextButton(
                 enabled = !hasSameTimeAlarm && hasValidPlaylist,
                 onClick = {
                     if (hasSameTimeAlarm) {
-                        return@TextButton
+                        return@PagaskaTextButton
                     }
                     if (!hasValidPlaylist) {
                         Toast.makeText(context, selectPlaylistText, Toast.LENGTH_SHORT).show()
-                        return@TextButton
+                        return@PagaskaTextButton
                     }
                     onSave(
                         (existing ?: MusicAlarmStore.createEmpty()).copy(
@@ -515,7 +515,7 @@ private fun AlarmEditorDialog(
 
             HorizontalDivider()
 
-            OutlinedButton(
+            PagaskaOutlinedButton(
                 onClick = {
                     if (playlists.isEmpty()) {
                         Toast.makeText(context, noPlaylistsText, Toast.LENGTH_SHORT).show()

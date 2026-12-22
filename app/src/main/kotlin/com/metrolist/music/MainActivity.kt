@@ -141,7 +141,7 @@ import com.metrolist.music.constants.EnableLandscapeScalingKey
 import com.metrolist.music.constants.ExperimentalLyricsKey
 import com.metrolist.music.constants.LastSeenVersionKey
 import com.metrolist.music.constants.ListenTogetherInTopBarKey
-import com.metrolist.music.constants.ListenTogetherUsernameKey
+import com.metrolist.music.profile.LocalProfile
 import com.metrolist.music.constants.LyricsProviderOrderKey
 import com.metrolist.music.constants.MiniPlayerBottomSpacing
 import com.metrolist.music.constants.MiniPlayerHeight
@@ -177,6 +177,7 @@ import com.metrolist.music.ui.component.BottomSheetMenu
 import com.metrolist.music.ui.component.BottomSheetPage
 import com.metrolist.music.ui.component.LocalBottomSheetPageState
 import com.metrolist.music.ui.component.LocalMenuState
+import com.metrolist.music.ui.component.PrivacyConsentDialog
 import com.metrolist.music.ui.component.rememberBottomSheetState
 import com.metrolist.music.ui.component.shimmer.ShimmerTheme
 import com.metrolist.music.ui.menu.YouTubeSongMenu
@@ -228,6 +229,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_AUTO_START_RECOGNITION = "auto_start_recognition"
         const val EXTRA_WIDGET_TARGET_TYPE = "widget_target_type"
         const val EXTRA_WIDGET_TARGET_ID = "widget_target_id"
+        const val ACTION_OPEN_MEMORY = "com.metrolist.music.action.OPEN_MEMORY"
+        const val EXTRA_MEMORY_EPOCH_DAY = "memory_epoch_day"
     }
 
     @Inject
@@ -368,6 +371,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (::navController.isInitialized) {
             handleWidgetTargetIntent(intent, navController)
+            handleMemoryIntent(intent, navController)
             handleDeepLinkIntent(intent, navController)
         } else {
             pendingIntent = intent
@@ -494,7 +498,7 @@ class MainActivity : ComponentActivity() {
 
                                         val notif =
                                             NotificationCompat
-                                                .Builder(this@MainActivity, "updates")
+                                                .Builder(this@MainActivity, "updates_v2")
                                                 .setSmallIcon(R.drawable.update)
                                                 .setContentTitle(getString(R.string.update_available_title))
                                                 .setContentText(releaseInfo.versionName)
@@ -682,6 +686,30 @@ class MainActivity : ComponentActivity() {
                     if (lastSeenVersion != currentVersion) {
                         showChangelog.value = true
                     }
+                }
+
+                // Privacy & Policy consent, asked once per policy
+                // version on first open (existing users see it once
+                // after updating; local data is kept either way).
+                // The answer and the anonymous id persist across app
+                // updates, so this does not reappear after an update
+                // and the account is not recreated. Before consent
+                // no anonymous id exists and Listen Together / the
+                // server profile stay off; declining keeps the whole
+                // local app working, with consent still available
+                // later in My Profile.
+                var showPrivacyConsent by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    showPrivacyConsent =
+                        withContext(Dispatchers.IO) {
+                            LocalProfile.needsPrivacyPrompt(this@MainActivity)
+                        }
+                }
+                if (showPrivacyConsent) {
+                    PrivacyConsentDialog(
+                        onGranted = { showPrivacyConsent = false },
+                        onDeclined = { showPrivacyConsent = false },
+                    )
                 }
 
                 val homeViewModel: HomeViewModel = hiltViewModel()
@@ -939,11 +967,13 @@ class MainActivity : ComponentActivity() {
                     if (pendingIntent != null) {
                         handleWidgetTargetIntent(pendingIntent!!, navController)
                         handleRecognitionIntent(pendingIntent!!, navController)
+                        handleMemoryIntent(pendingIntent!!, navController)
                         handleDeepLinkIntent(pendingIntent!!, navController)
                         pendingIntent = null
                     } else {
                         handleWidgetTargetIntent(intent, navController)
                         handleRecognitionIntent(intent, navController)
+                            handleMemoryIntent(intent, navController)
                         handleDeepLinkIntent(intent, navController)
                     }
                 }
@@ -953,6 +983,7 @@ class MainActivity : ComponentActivity() {
                         Consumer<Intent> { intent ->
                             handleWidgetTargetIntent(intent, navController)
                             handleRecognitionIntent(intent, navController)
+                            handleMemoryIntent(intent, navController)
                             handleDeepLinkIntent(intent, navController)
                         }
 
@@ -1413,6 +1444,23 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Handles the ACTION_OPEN_MEMORY intent sent by the Mesin Waktu Suara
+     * memory notification: opens that past day as a playable queue.
+     */
+    private fun handleMemoryIntent(
+        intent: Intent,
+        navController: NavHostController,
+    ) {
+        if (intent.action != ACTION_OPEN_MEMORY) return
+        val epochDay = intent.getLongExtra(EXTRA_MEMORY_EPOCH_DAY, -1L)
+        intent.action = null
+        intent.removeExtra(EXTRA_MEMORY_EPOCH_DAY)
+        navController.navigate("memory?epochDay=$epochDay") {
+            launchSingleTop = true
+        }
+    }
+
+    /**
      * Handles the ACTION_RECOGNITION intent sent from the Music Recognizer Widget.
      * Always navigates to the recognition screen to show the result.
      */
@@ -1482,14 +1530,53 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(Intent.EXTRA_TEXT)
         val coroutineScope = lifecycle.coroutineScope
 
+        // Listen Together invite links, newest first:
+        // - https://music.pagaska.my.id/listen/{name}/{code}
+        //   (name = the inviter's current participant name, only a
+        //   label; pathSegments are already percent-decoded)
+        // - .../listen/{code} and .../listen?code={code} / ?room=
+        //   (older metrolist.cc links keep working)
+        val segments = uri.pathSegments
+        val isListenLink =
+            segments.firstOrNull() == "listen" ||
+                uri.host?.equals("listen", ignoreCase = true) == true
         val listenCode =
-            uri.getQueryParameter("code")
-                ?: uri.getQueryParameter("room")
-                ?: uri.pathSegments.getOrNull(1)
-        val isListenLink = uri.pathSegments.firstOrNull() == "listen" || uri.host?.equals("listen", ignoreCase = true) == true
-        if (!listenCode.isNullOrBlank() && isListenLink) {
-            val username = dataStore.get(ListenTogetherUsernameKey, "").ifBlank { "Guest" }
-            listenTogetherManager.joinRoom(listenCode, username)
+            if (!isListenLink) {
+                null
+            } else {
+                uri.getQueryParameter("code")
+                    ?: uri.getQueryParameter("room")
+                    ?: when {
+                        segments.size >= 3 && segments[0] == "listen" -> segments[2]
+                        segments.size == 2 && segments[0] == "listen" -> segments[1]
+                        uri.host?.equals("listen", ignoreCase = true) == true ->
+                            segments.lastOrNull()
+                        else -> null
+                    }
+            }
+        // Room codes are 8 letters/digits (same rule as joining by
+        // hand); anything else is not a room invite, so a stray
+        // /listen/{name} link never tries to join a nonsense room.
+        val validListenCode =
+            listenCode
+                ?.trim()
+                ?.uppercase()
+                ?.takeIf { it.length == 8 && it.all { char -> char.isLetterOrDigit() } }
+        if (validListenCode != null) {
+            // Listen Together stays off until Privacy & Policy
+            // consent; an invite link must not join (or send any
+            // id/name/photo) before that. The first-open popup and
+            // My Profile are where consent is given.
+            if (!LocalProfile.hasPrivacyConsent(this)) {
+                android.widget.Toast
+                    .makeText(this, R.string.privacy_consent_required, android.widget.Toast.LENGTH_LONG)
+                    .show()
+                return
+            }
+            // Participant name from the local profile (profile name,
+            // or the stable RYVN#xxxx default), same as joining by hand.
+            val username = LocalProfile.participantName(this)
+            listenTogetherManager.joinRoom(validListenCode, username)
             return
         }
 

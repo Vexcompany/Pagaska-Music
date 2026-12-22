@@ -415,3 +415,56 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.ktor.client.mock)
 }
+
+// Pagaska binary resources are stored as base64 text under src/main/base64-res
+// so they can travel through text-only snapshot pushes. They are decoded into
+// a generated res directory before Android resource processing, keeping the
+// usual R.drawable / R.raw names.
+abstract class DecodePagaskaBase64ResTask : DefaultTask() {
+    @get:org.gradle.api.tasks.InputDirectory
+    abstract val inputDir: DirectoryProperty
+
+    @get:org.gradle.api.tasks.OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun decode() {
+        val input = inputDir.get().asFile
+        val output = outputDir.get().asFile
+        output.deleteRecursively()
+        input.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".b64") }
+            .forEach { encoded ->
+                val relative = encoded.relativeTo(input).path.removeSuffix(".b64")
+                val target = output.resolve(relative)
+                target.parentFile.mkdirs()
+                val bytes = java.util.Base64.getMimeDecoder()
+                    .decode(encoded.readText(Charsets.US_ASCII))
+                target.writeBytes(bytes)
+            }
+    }
+}
+
+val decodePagaskaBase64Res = tasks.register<DecodePagaskaBase64ResTask>("decodePagaskaBase64Res") {
+    group = "build"
+    description = "Decode base64 Pagaska binary resources into generated res"
+    inputDir.set(layout.projectDirectory.dir("src/main/base64-res"))
+    outputDir.set(layout.buildDirectory.dir("generated/pagaskaBase64Res"))
+}
+
+android {
+    sourceSets {
+        getByName("main") {
+            res.srcDir(decodePagaskaBase64Res)
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "preBuild" ||
+        (name.startsWith("merge") && name.endsWith("Resources")) ||
+        (name.startsWith("process") && name.endsWith("Resources"))
+    ) {
+        dependsOn(decodePagaskaBase64Res)
+    }
+}

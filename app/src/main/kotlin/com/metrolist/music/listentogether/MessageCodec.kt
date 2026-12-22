@@ -5,371 +5,369 @@
 
 package com.metrolist.music.listentogether
 
-import com.google.protobuf.MessageLite
-import com.metrolist.music.listentogether.proto.Listentogether
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import timber.log.Timber
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
 
 /**
- * Codec for encoding and decoding messages using Protocol Buffers
+ * Codec for the Pagaska Listen Together JSON protocol v2.
+ *
+ * Every WebSocket frame is one JSON text message with the envelope
+ * `{ "type": "...", "payload": { ... } }`. Outgoing payloads are the
+ * model classes in Protocol.kt serialized directly (their serial
+ * names already match the wire). Incoming payloads are mapped field
+ * by field onto those same model classes, because a few server
+ * shapes differ from the models the manager and UI were built
+ * against:
+ *
+ * - a room state arrives as `room_state` with `position_ms`, and its
+ *   users carry `id` instead of `user_id`;
+ * - `join_approved` / `reconnected` carry no top-level room code —
+ *   it is read out of the embedded room state;
+ * - `user_joined` nests the whole user object;
+ * - `host_changed` and `suggestion_received` call the name
+ *   `username`, not `new_host_name` / `from_username`;
+ * - `sync_state` wraps a full room state instead of flat fields;
+ * - users (room state, `user_joined`, `join_request`,
+ *   `avatar_updated`) may carry a legacy `avatar` field (a small
+ *   base64 JPEG profile-photo copy, or the exact default-logo
+ *   marker; see RoomAvatar) and/or the server-profile fields
+ *   `persistent_user_id`, `avatar_url` (a strict
+ *   `/avatars/<id>/<hash>.jpg` path), and `avatar_kind` — all
+ *   size/shape-capped here before they reach the UI;
+ * - `sync_playback` reports `position_ms` / `is_playing`, and the
+ *   queue-add broadcast after an approved suggestion omits
+ *   `track_id`, `position_ms`, `is_playing`, and `volume` entirely.
+ *
+ * Unknown fields are ignored everywhere, and missing optional fields
+ * read as null/empty instead of failing the whole message, so a
+ * server that adds fields later does not break this client.
  */
-class MessageCodec(
-    var compressionEnabled: Boolean = false
-) {
+class MessageCodec {
     companion object {
         private const val TAG = "MessageCodec"
-        private const val COMPRESSION_THRESHOLD = 100 // Only compress if > 100 bytes
     }
-    
-    /**
-     * Encode a message using Protocol Buffers
-     */
-    fun encode(msgType: String, payload: Any?): ByteArray {
-        return encodeProtobuf(msgType, payload)
-    }
-    
-    /**
-     * Decode a protobuf message
-     */
-    fun decode(data: ByteArray): Pair<String, ByteArray> {
-        return decodeProtobuf(data)
-    }
-    
-    /**
-     * Encode message using Protocol Buffers
-     */
-    private fun encodeProtobuf(msgType: String, payload: Any?): ByteArray {
-        var payloadBytes = byteArrayOf()
-        var compressed = false
-        
-        if (payload != null) {
-            val protoMsg = toProtoMessage(payload)
-            payloadBytes = protoMsg.toByteArray()
-            
-            // Compress if enabled and payload is large enough
-            if (compressionEnabled && payloadBytes.size > COMPRESSION_THRESHOLD) {
-                val compressedBytes = compressData(payloadBytes)
-                if (compressedBytes.size < payloadBytes.size) {
-                    payloadBytes = compressedBytes
-                    compressed = true
-                }
-            }
+
+    private val json =
+        Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+            encodeDefaults = false
         }
-        
-        val envelope = Listentogether.Envelope.newBuilder()
-            .setType(msgType)
-            .setPayload(com.google.protobuf.ByteString.copyFrom(payloadBytes))
-            .setCompressed(compressed)
-            .build()
-        
-        return envelope.toByteArray()
-    }
-    
-    /**
-     * Decode protobuf message
-     */
-    private fun decodeProtobuf(data: ByteArray): Pair<String, ByteArray> {
-        val envelope = Listentogether.Envelope.parseFrom(data)
-        
-        var payloadBytes = envelope.payload.toByteArray()
-        
-        if (envelope.compressed) {
-            payloadBytes = decompressData(payloadBytes) ?: payloadBytes
-        }
-        
-        return Pair(envelope.type, payloadBytes)
-    }
-    
-    /**
-     * Compress data using GZIP
-     */
-    private fun compressData(data: ByteArray): ByteArray {
-        val outputStream = ByteArrayOutputStream()
-        GZIPOutputStream(outputStream).use { gzip ->
-            gzip.write(data)
-        }
-        return outputStream.toByteArray()
-    }
-    
-    /**
-     * Decompress GZIP data
-     */
-    private fun decompressData(data: ByteArray): ByteArray? {
-        return try {
-            val inputStream = ByteArrayInputStream(data)
-            GZIPInputStream(inputStream).use { gzip ->
-                gzip.readBytes()
-            }
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to decompress data")
-            null
-        }
-    }
-    
-    /**
-     * Convert Kotlin objects to protobuf messages
-     */
-    private fun toProtoMessage(payload: Any): MessageLite {
-        return when (payload) {
-            is CreateRoomPayload -> Listentogether.CreateRoomPayload.newBuilder()
-                .setUsername(payload.username)
-                .build()
-            is JoinRoomPayload -> Listentogether.JoinRoomPayload.newBuilder()
-                .setRoomCode(payload.roomCode)
-                .setUsername(payload.username)
-                .build()
-            is ApproveJoinPayload -> Listentogether.ApproveJoinPayload.newBuilder()
-                .setUserId(payload.userId)
-                .build()
-            is RejectJoinPayload -> Listentogether.RejectJoinPayload.newBuilder()
-                .setUserId(payload.userId)
-                .setReason(payload.reason ?: "")
-                .build()
-            is PlaybackActionPayload -> {
-                val builder = Listentogether.PlaybackActionPayload.newBuilder()
-                    .setAction(payload.action)
-                    .setPosition(payload.position ?: 0)
-                    .setInsertNext(payload.insertNext ?: false)
-                    .setVolume(payload.volume ?: 1f)
-                    .setServerTime(payload.serverTime ?: 0)
-                    .setRevision(payload.revision)
-                    .setCapturedAtServerTime(payload.capturedAtServerTime ?: 0)
-                
-                payload.trackId?.let { builder.setTrackId(it) }
-                payload.trackInfo?.let { builder.setTrackInfo(trackInfoToProto(it)) }
-                payload.queueTitle?.let { builder.setQueueTitle(it) }
-                payload.queue?.forEach { track ->
-                    builder.addQueue(trackInfoToProto(track))
-                }
-                
-                builder.build()
-            }
-            is PingPayload -> Listentogether.PingPayload.newBuilder()
-                .setClientTime(payload.clientTime)
-                .setSequence(payload.sequence)
-                .build()
-            is BufferReadyPayload -> Listentogether.BufferReadyPayload.newBuilder()
-                .setTrackId(payload.trackId)
-                .build()
-            is KickUserPayload -> Listentogether.KickUserPayload.newBuilder()
-                .setUserId(payload.userId)
-                .setReason(payload.reason ?: "")
-                .build()
-            is SuggestTrackPayload -> {
-                val builder = Listentogether.SuggestTrackPayload.newBuilder()
-                payload.trackInfo.let { builder.setTrackInfo(trackInfoToProto(it)) }
-                builder.build()
-            }
-            is ApproveSuggestionPayload -> Listentogether.ApproveSuggestionPayload.newBuilder()
-                .setSuggestionId(payload.suggestionId)
-                .build()
-            is RejectSuggestionPayload -> Listentogether.RejectSuggestionPayload.newBuilder()
-                .setSuggestionId(payload.suggestionId)
-                .setReason(payload.reason ?: "")
-                .build()
-            is ReconnectPayload -> Listentogether.ReconnectPayload.newBuilder()
-                .setSessionToken(payload.sessionToken)
-                .build()
-            is TransferHostPayload -> Listentogether.TransferHostPayload.newBuilder()
-                .setNewHostId(payload.newHostId)
-                .build()
+
+    /** Encodes one envelope ready to send as a WebSocket text frame. */
+    fun encode(
+        msgType: String,
+        payload: Any?,
+    ): String =
+        buildJsonObject {
+            put("type", msgType)
+            put("payload", encodePayload(payload))
+        }.toString()
+
+    private fun encodePayload(payload: Any?): JsonObject =
+        when (payload) {
+            null -> JsonObject(emptyMap())
+            is CreateRoomPayload -> json.encodeToJsonElement(CreateRoomPayload.serializer(), payload) as JsonObject
+            is JoinRoomPayload -> json.encodeToJsonElement(JoinRoomPayload.serializer(), payload) as JsonObject
+            is ApproveJoinPayload -> json.encodeToJsonElement(ApproveJoinPayload.serializer(), payload) as JsonObject
+            is RejectJoinPayload -> json.encodeToJsonElement(RejectJoinPayload.serializer(), payload) as JsonObject
+            is PlaybackActionPayload -> json.encodeToJsonElement(PlaybackActionPayload.serializer(), payload) as JsonObject
+            is PingPayload -> json.encodeToJsonElement(PingPayload.serializer(), payload) as JsonObject
+            is BufferReadyPayload -> json.encodeToJsonElement(BufferReadyPayload.serializer(), payload) as JsonObject
+            is KickUserPayload -> json.encodeToJsonElement(KickUserPayload.serializer(), payload) as JsonObject
+            is TransferHostPayload -> json.encodeToJsonElement(TransferHostPayload.serializer(), payload) as JsonObject
+            is SetAutoApprovalPayload -> json.encodeToJsonElement(SetAutoApprovalPayload.serializer(), payload) as JsonObject
+            is SetAvatarPayload -> json.encodeToJsonElement(SetAvatarPayload.serializer(), payload) as JsonObject
+            is SuggestTrackPayload -> json.encodeToJsonElement(SuggestTrackPayload.serializer(), payload) as JsonObject
+            is ApproveSuggestionPayload -> json.encodeToJsonElement(ApproveSuggestionPayload.serializer(), payload) as JsonObject
+            is RejectSuggestionPayload -> json.encodeToJsonElement(RejectSuggestionPayload.serializer(), payload) as JsonObject
             else -> throw IllegalArgumentException("Unsupported payload type: ${payload::class.simpleName}")
         }
-    }
-    
+
     /**
-     * Decode protobuf payload to Kotlin objects
+     * Splits one incoming text frame into its type and payload object.
+     * A payload that is missing or not an object reads as empty; the
+     * per-type mapping below then decides whether that is usable.
      */
-    fun decodePayload(msgType: String, payloadBytes: ByteArray): Any? {
-        if (payloadBytes.isEmpty()) return null
-        
-        return decodeProtobufPayload(msgType, payloadBytes)
+    fun decode(text: String): Pair<String, JsonObject> {
+        val root = json.parseToJsonElement(text) as? JsonObject
+            ?: throw IllegalArgumentException("Message is not a JSON object")
+        val type = root.str("type") ?: throw IllegalArgumentException("Message has no type")
+        val payload = root["payload"] as? JsonObject ?: JsonObject(emptyMap())
+        return type to payload
     }
-    
-    /**
-     * Decode protobuf payload
-     */
-    private fun decodeProtobufPayload(msgType: String, payloadBytes: ByteArray): Any? {
-        return when (msgType) {
-            MessageTypes.ROOM_CREATED -> {
-                val pb = Listentogether.RoomCreatedPayload.parseFrom(payloadBytes)
-                RoomCreatedPayload(pb.roomCode, pb.userId, pb.sessionToken)
-            }
+
+    /** Maps an incoming payload onto the model class for [msgType]. */
+    fun decodePayload(
+        msgType: String,
+        payload: JsonObject,
+    ): Any? =
+        when (msgType) {
+            MessageTypes.ROOM_CREATED ->
+                RoomCreatedPayload(
+                    roomCode = payload.str("room_code") ?: return null,
+                    userId = payload.str("user_id") ?: return null,
+                    sessionToken = payload.str("session_token") ?: return null,
+                )
+
+            MessageTypes.JOIN_PENDING ->
+                JoinPendingPayload(userId = payload.str("user_id") ?: return null)
+
             MessageTypes.JOIN_REQUEST -> {
-                val pb = Listentogether.JoinRequestPayload.parseFrom(payloadBytes)
-                JoinRequestPayload(pb.userId, pb.username)
+                // Flat fields, or a nested user object like
+                // user_joined; accept both shapes.
+                val user = payload.obj("user")?.let { userInfo(it) }
+                JoinRequestPayload(
+                    userId = payload.str("user_id") ?: user?.userId ?: return null,
+                    username = payload.str("username") ?: user?.username ?: return null,
+                    avatar = RoomAvatar.sanitized(payload.str("avatar")) ?: user?.avatar,
+                    persistentUserId =
+                        payload.str("persistent_user_id")?.take(64) ?: user?.persistentUserId,
+                    avatarUrl =
+                        RoomAvatar.sanitizedAvatarPath(payload.str("avatar_url"))
+                            ?: user?.avatarUrl,
+                    avatarKind =
+                        payload.str("avatar_kind")?.trim()?.take(32) ?: user?.avatarKind,
+                )
             }
+
             MessageTypes.JOIN_APPROVED -> {
-                val pb = Listentogether.JoinApprovedPayload.parseFrom(payloadBytes)
+                val state = payload.obj("room_state")?.let { roomState(it) } ?: return null
                 JoinApprovedPayload(
-                    pb.roomCode,
-                    pb.userId,
-                    pb.sessionToken,
-                    protoToRoomState(pb.state)
+                    roomCode = state.roomCode,
+                    userId = payload.str("user_id") ?: return null,
+                    sessionToken = payload.str("session_token") ?: return null,
+                    state = state,
                 )
             }
-            MessageTypes.JOIN_REJECTED -> {
-                val pb = Listentogether.JoinRejectedPayload.parseFrom(payloadBytes)
-                JoinRejectedPayload(pb.reason)
-            }
+
+            MessageTypes.JOIN_REJECTED ->
+                JoinRejectedPayload(reason = payload.str("reason").orEmpty())
+
             MessageTypes.USER_JOINED -> {
-                val pb = Listentogether.UserJoinedPayload.parseFrom(payloadBytes)
-                UserJoinedPayload(pb.userId, pb.username)
+                val user = payload.obj("user")?.let { userInfo(it) } ?: return null
+                UserJoinedPayload(
+                    userId = user.userId,
+                    username = user.username,
+                    avatar = user.avatar ?: RoomAvatar.sanitized(payload.str("avatar")),
+                    persistentUserId =
+                        user.persistentUserId ?: payload.str("persistent_user_id")?.take(64),
+                    avatarUrl =
+                        user.avatarUrl
+                            ?: RoomAvatar.sanitizedAvatarPath(payload.str("avatar_url")),
+                    avatarKind =
+                        user.avatarKind ?: payload.str("avatar_kind")?.trim()?.take(32),
+                )
             }
-            MessageTypes.USER_LEFT -> {
-                val pb = Listentogether.UserLeftPayload.parseFrom(payloadBytes)
-                UserLeftPayload(pb.userId, pb.username)
+
+            MessageTypes.USER_AVATAR, MessageTypes.AVATAR_UPDATED -> {
+                val user = payload.obj("user")?.let { userInfo(it) }
+                AvatarUpdatedPayload(
+                    userId = payload.str("user_id") ?: user?.userId ?: return null,
+                    avatar = RoomAvatar.sanitized(payload.str("avatar")) ?: user?.avatar,
+                    persistentUserId =
+                        payload.str("persistent_user_id")?.take(64) ?: user?.persistentUserId,
+                    avatarUrl =
+                        RoomAvatar.sanitizedAvatarPath(payload.str("avatar_url"))
+                            ?: user?.avatarUrl,
+                    avatarKind =
+                        payload.str("avatar_kind")?.trim()?.take(32) ?: user?.avatarKind,
+                )
             }
-            MessageTypes.SYNC_PLAYBACK -> {
-                val pb = Listentogether.PlaybackActionPayload.parseFrom(payloadBytes)
-                val positionForAction =
-                    pb.position.takeIf {
-                        it != 0L ||
-                            pb.action == PlaybackActions.PLAY ||
-                            pb.action == PlaybackActions.PAUSE ||
-                            pb.action == PlaybackActions.SEEK
-                    }
+
+            MessageTypes.USER_LEFT ->
+                UserLeftPayload(
+                    userId = payload.str("user_id") ?: return null,
+                    username = payload.str("username").orEmpty(),
+                    reason = payload.str("reason"),
+                )
+
+            MessageTypes.HOST_CHANGED ->
+                HostChangedPayload(
+                    newHostId = payload.str("new_host_id") ?: return null,
+                    newHostName = payload.str("username").orEmpty(),
+                )
+
+            MessageTypes.KICKED ->
+                KickedPayload(reason = payload.str("reason").orEmpty())
+
+            MessageTypes.SYNC_PLAYBACK ->
                 PlaybackActionPayload(
-                    action = pb.action,
-                    trackId = pb.trackId.takeIf { it.isNotEmpty() },
-                    position = positionForAction,
-                    trackInfo = pb.takeIf { it.hasTrackInfo() }?.trackInfo?.let { protoToTrackInfo(it) },
-                    insertNext = pb.insertNext.takeIf { it },
-                    queue = pb.queueList.map { protoToTrackInfo(it) },
-                    queueTitle = pb.queueTitle.takeIf { it.isNotEmpty() },
-                    volume = pb.volume.takeIf { pb.action == PlaybackActions.SET_VOLUME },
-                    serverTime = pb.serverTime.takeIf { it > 0 },
-                    revision = pb.revision,
-                    capturedAtServerTime = pb.capturedAtServerTime.takeIf { it > 0 },
+                    action = payload.str("action") ?: return null,
+                    trackId = payload.str("track_id")?.takeIf { it.isNotEmpty() },
+                    position = payload.long("position_ms") ?: payload.long("position"),
+                    trackInfo = payload.obj("track_info")?.let { trackInfo(it) },
+                    queue = payload.arr("queue")?.mapNotNull { (it as? JsonObject)?.let { track -> trackInfo(track) } },
+                    volume = payload.float("volume"),
+                    serverTime = payload.long("server_time")?.takeIf { it > 0L },
+                    revision = payload.long("revision") ?: 0L,
+                    isPlaying = payload.bool("is_playing"),
                 )
-            }
-            MessageTypes.BUFFER_WAIT -> {
-                val pb = Listentogether.BufferWaitPayload.parseFrom(payloadBytes)
-                BufferWaitPayload(pb.trackId, pb.waitingForList)
-            }
-            MessageTypes.BUFFER_COMPLETE -> {
-                val pb = Listentogether.BufferCompletePayload.parseFrom(payloadBytes)
-                BufferCompletePayload(pb.trackId)
-            }
-            MessageTypes.ERROR -> {
-                val pb = Listentogether.ErrorPayload.parseFrom(payloadBytes)
-                ErrorPayload(pb.code, pb.message)
-            }
-            MessageTypes.HOST_CHANGED -> {
-                val pb = Listentogether.HostChangedPayload.parseFrom(payloadBytes)
-                HostChangedPayload(pb.newHostId, pb.newHostName)
-            }
-            MessageTypes.KICKED -> {
-                val pb = Listentogether.KickedPayload.parseFrom(payloadBytes)
-                KickedPayload(pb.reason)
-            }
+
+            MessageTypes.BUFFER_WAIT ->
+                BufferWaitPayload(
+                    trackId = payload.str("track_id") ?: return null,
+                    waitingFor =
+                        payload.arr("waiting_for")
+                            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                            .orEmpty(),
+                )
+
+            MessageTypes.BUFFER_COMPLETE ->
+                BufferCompletePayload(trackId = payload.str("track_id") ?: return null)
+
             MessageTypes.SYNC_STATE -> {
-                val pb = Listentogether.SyncStatePayload.parseFrom(payloadBytes)
+                val state = payload.obj("room_state")?.let { roomState(it) } ?: return null
                 SyncStatePayload(
-                    currentTrack = pb.takeIf { it.hasCurrentTrack() }?.currentTrack?.let { protoToTrackInfo(it) },
-                    isPlaying = pb.isPlaying,
-                    position = pb.position,
-                    lastUpdate = pb.lastUpdate,
-                    queue = pb.queueList.map { protoToTrackInfo(it) },
-                    volume = pb.volume,
-                    revision = pb.revision,
+                    currentTrack = state.currentTrack,
+                    isPlaying = state.isPlaying,
+                    position = state.position,
+                    lastUpdate = state.lastUpdate,
+                    queue = state.queue,
+                    volume = state.volume,
+                    revision = state.revision,
+                    users = state.users,
                 )
             }
-            MessageTypes.PONG -> {
-                val pb = Listentogether.PongPayload.parseFrom(payloadBytes)
-                PongPayload(pb.clientTime, pb.serverReceiveTime, pb.serverSendTime, pb.sequence)
-            }
-            MessageTypes.RECONNECTED -> {
-                val pb = Listentogether.ReconnectedPayload.parseFrom(payloadBytes)
-                ReconnectedPayload(
-                    pb.roomCode,
-                    pb.userId,
-                    protoToRoomState(pb.state),
-                    pb.isHost
-                )
-            }
-            MessageTypes.USER_RECONNECTED -> {
-                val pb = Listentogether.UserReconnectedPayload.parseFrom(payloadBytes)
-                UserReconnectedPayload(pb.userId, pb.username)
-            }
-            MessageTypes.USER_DISCONNECTED -> {
-                val pb = Listentogether.UserDisconnectedPayload.parseFrom(payloadBytes)
-                UserDisconnectedPayload(pb.userId, pb.username)
-            }
-            MessageTypes.SUGGESTION_RECEIVED -> {
-                val pb = Listentogether.SuggestionReceivedPayload.parseFrom(payloadBytes)
+
+            MessageTypes.SUGGESTION_RECEIVED ->
                 SuggestionReceivedPayload(
-                    pb.suggestionId,
-                    pb.fromUserId,
-                    pb.fromUsername,
-                    protoToTrackInfo(pb.trackInfo)
+                    suggestionId = payload.str("suggestion_id") ?: return null,
+                    fromUserId = payload.str("from_user_id") ?: return null,
+                    fromUsername = payload.str("username").orEmpty(),
+                    trackInfo = payload.obj("track_info")?.let { trackInfo(it) } ?: return null,
                 )
-            }
-            MessageTypes.SUGGESTION_APPROVED -> {
-                val pb = Listentogether.SuggestionApprovedPayload.parseFrom(payloadBytes)
+
+            MessageTypes.SUGGESTION_APPROVED ->
                 SuggestionApprovedPayload(
-                    pb.suggestionId,
-                    protoToTrackInfo(pb.trackInfo)
+                    suggestionId = payload.str("suggestion_id") ?: return null,
+                    trackInfo = payload.obj("track_info")?.let { trackInfo(it) } ?: return null,
+                )
+
+            MessageTypes.SUGGESTION_REJECTED ->
+                SuggestionRejectedPayload(
+                    suggestionId = payload.str("suggestion_id") ?: return null,
+                    reason = payload.str("reason")?.takeIf { it.isNotEmpty() },
+                )
+
+            MessageTypes.AUTO_APPROVAL_CHANGED ->
+                AutoApprovalChangedPayload(enabled = payload.bool("enabled") ?: false)
+
+            MessageTypes.ERROR ->
+                ErrorPayload(
+                    code = payload.str("code") ?: "unknown",
+                    message = payload.str("message").orEmpty(),
+                )
+
+            MessageTypes.PONG ->
+                PongPayload(
+                    clientTime = payload.long("client_time") ?: return null,
+                    serverReceiveTime = payload.long("server_receive_time") ?: return null,
+                    serverSendTime = payload.long("server_send_time") ?: return null,
+                    sequence = payload.long("sequence") ?: 0L,
+                )
+
+            MessageTypes.RECONNECTED -> {
+                val state = payload.obj("room_state")?.let { roomState(it) } ?: return null
+                ReconnectedPayload(
+                    roomCode = state.roomCode,
+                    userId = payload.str("user_id") ?: return null,
+                    state = state,
+                    isHost = payload.bool("is_host") ?: (state.hostId == payload.str("user_id")),
                 )
             }
-            MessageTypes.SUGGESTION_REJECTED -> {
-                val pb = Listentogether.SuggestionRejectedPayload.parseFrom(payloadBytes)
-                SuggestionRejectedPayload(pb.suggestionId, pb.reason.takeIf { it.isNotEmpty() })
+
+            MessageTypes.USER_RECONNECTED ->
+                UserReconnectedPayload(
+                    userId = payload.str("user_id") ?: return null,
+                    username = payload.str("username").orEmpty(),
+                )
+
+            MessageTypes.USER_DISCONNECTED ->
+                UserDisconnectedPayload(
+                    userId = payload.str("user_id") ?: return null,
+                    username = payload.str("username").orEmpty(),
+                )
+
+            else -> {
+                Timber.tag(TAG).w("Unknown message type: $msgType")
+                null
             }
-            else -> null
         }
-    }
-    
-    // Helper conversion functions
-    
-    private fun trackInfoToProto(track: TrackInfo): Listentogether.TrackInfo {
-        return Listentogether.TrackInfo.newBuilder()
-            .setId(track.id)
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbum(track.album ?: "")
-            .setDuration(track.duration)
-            .setThumbnail(track.thumbnail ?: "")
-            .setSuggestedBy(track.suggestedBy ?: "")
-            .build()
-    }
-    
-    private fun protoToTrackInfo(proto: Listentogether.TrackInfo): TrackInfo {
+
+    private fun trackInfo(obj: JsonObject): TrackInfo? {
+        val id = obj.str("id")?.takeIf { it.isNotEmpty() } ?: return null
         return TrackInfo(
-            id = proto.id,
-            title = proto.title,
-            artist = proto.artist,
-            album = proto.album.takeIf { it.isNotEmpty() },
-            duration = proto.duration,
-            thumbnail = proto.thumbnail.takeIf { it.isNotEmpty() },
-            suggestedBy = proto.suggestedBy.takeIf { it.isNotEmpty() }
+            id = id,
+            title = obj.str("title").orEmpty(),
+            artist = obj.str("artist").orEmpty(),
+            album = obj.str("album")?.takeIf { it.isNotEmpty() },
+            duration = obj.long("duration_ms") ?: obj.long("duration") ?: 0L,
+            thumbnail = obj.str("thumbnail")?.takeIf { it.isNotEmpty() },
+            suggestedBy = obj.str("suggested_by")?.takeIf { it.isNotEmpty() },
         )
     }
-    
-    private fun protoToUserInfo(proto: Listentogether.UserInfo): UserInfo {
+
+    private fun userInfo(obj: JsonObject): UserInfo? {
+        // Room-state users carry `id`; accept `user_id` too so a server
+        // that renames it later does not silently empty the user list.
+        val id = obj.str("id") ?: obj.str("user_id") ?: return null
         return UserInfo(
-            userId = proto.userId,
-            username = proto.username,
-            isHost = proto.isHost,
-            isConnected = proto.isConnected
+            userId = id,
+            username = obj.str("username").orEmpty(),
+            isHost = obj.bool("is_host") ?: false,
+            isConnected = obj.bool("is_connected") ?: true,
+            avatar = RoomAvatar.sanitized(obj.str("avatar")),
+            persistentUserId = obj.str("persistent_user_id")?.take(64),
+            avatarUrl = RoomAvatar.sanitizedAvatarPath(obj.str("avatar_url")),
+            avatarKind = obj.str("avatar_kind")?.trim()?.take(32),
         )
     }
-    
-    private fun protoToRoomState(proto: Listentogether.RoomState): RoomState {
-        return RoomState(
-            roomCode = proto.roomCode,
-            hostId = proto.hostId,
-            users = proto.usersList.map { protoToUserInfo(it) },
-            currentTrack = proto.takeIf { it.hasCurrentTrack() }?.currentTrack?.let { protoToTrackInfo(it) },
-            isPlaying = proto.isPlaying,
-            position = proto.position,
-            lastUpdate = proto.lastUpdate,
-            volume = proto.volume,
-            queue = proto.queueList.map { protoToTrackInfo(it) },
-            revision = proto.revision,
+
+    private fun roomState(obj: JsonObject): RoomState =
+        RoomState(
+            roomCode = obj.str("room_code").orEmpty(),
+            hostId = obj.str("host_id").orEmpty(),
+            users =
+                obj.arr("users")
+                    ?.mapNotNull { (it as? JsonObject)?.let { user -> userInfo(user) } }
+                    .orEmpty(),
+            currentTrack = obj.obj("current_track")?.let { trackInfo(it) },
+            isPlaying = obj.bool("is_playing") ?: false,
+            position = obj.long("position_ms") ?: obj.long("position") ?: 0L,
+            lastUpdate = obj.long("last_update") ?: 0L,
+            volume = obj.float("volume") ?: 1f,
+            queue =
+                obj.arr("queue")
+                    ?.mapNotNull { (it as? JsonObject)?.let { track -> trackInfo(track) } }
+                    .orEmpty(),
+            revision = obj.long("revision") ?: 0L,
         )
-    }
+
+    private fun JsonObject.str(key: String): String? =
+        (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonObject.long(key: String): Long? =
+        (this[key] as? JsonPrimitive)?.longOrNull
+
+    private fun JsonObject.bool(key: String): Boolean? =
+        (this[key] as? JsonPrimitive)?.booleanOrNull
+
+    private fun JsonObject.float(key: String): Float? =
+        (this[key] as? JsonPrimitive)?.doubleOrNull?.toFloat()
+
+    private fun JsonObject.obj(key: String): JsonObject? =
+        this[key] as? JsonObject
+
+    private fun JsonObject.arr(key: String): JsonArray? =
+        this[key] as? JsonArray
 }

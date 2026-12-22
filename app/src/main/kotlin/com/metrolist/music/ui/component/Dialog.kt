@@ -35,7 +35,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -216,7 +215,7 @@ fun ActionPromptDialog(
         buttons = {
             if (onReset != null) {
                 Row(modifier = Modifier.weight(1f)) {
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = { onReset() },
                     ) {
                         Text(stringResource(R.string.reset))
@@ -225,14 +224,14 @@ fun ActionPromptDialog(
             }
 
             if (onCancel != null) {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { onCancel() },
                 ) {
                     Text(stringResource(android.R.string.cancel))
                 }
             }
 
-            TextButton(
+            PagaskaTextButton(
                 onClick = { onConfirm() },
             ) {
                 Text(stringResource(android.R.string.ok))
@@ -329,7 +328,7 @@ fun TextFieldDialog(
         icon = icon,
         title = title,
         buttons = {
-            TextButton(onClick = onDismiss) {
+            PagaskaTextButton(onClick = onDismiss) {
                 Text(text = stringResource(android.R.string.cancel))
             }
 
@@ -337,7 +336,7 @@ fun TextFieldDialog(
                 textFields?.all { isInputValid(it.second.text) }
                     ?: isInputValid(legacyFieldState.value.text)
 
-            TextButton(
+            PagaskaTextButton(
                 enabled = isValid,
                 onClick = {
                     if (autoDismiss) onDismiss()

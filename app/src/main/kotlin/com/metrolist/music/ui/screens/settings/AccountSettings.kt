@@ -28,7 +28,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.isPagaskaDarkTheme
@@ -151,7 +151,7 @@ fun AccountSettings(
                     )
                 },
                 buttons = {
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             Timber.d("[LOGOUT_CLEAR] User chose to clear data")
                             scope.launch {
@@ -174,7 +174,7 @@ fun AccountSettings(
                     ) {
                         Text(stringResource(R.string.logout_clear))
                     }
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             Timber.d("[LOGOUT_KEEP] User chose to keep data")
                             scope.launch {

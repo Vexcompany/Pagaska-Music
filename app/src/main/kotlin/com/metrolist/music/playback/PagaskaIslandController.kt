@@ -28,6 +28,9 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -73,6 +76,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -166,6 +170,28 @@ internal class PagaskaIslandController(
     // Indeks baris lirik yang sedang tampil; -1 = sebelum baris
     // pertama, -2 = belum dievaluasi (paksa evaluasi ulang).
     private var currentLyricIndex = -2
+    // Isi spot teks pil kecil pada fase lirik: baris karaoke, brand
+    // "Pagaska Music" selama jeda antar bait/intro/outro lagu
+    // berlirik, atau bersih. Brand jeda ini terpisah dari siklus
+    // brand lagu tanpa lirik (brandShowing dkk. di bawah): brand
+    // jeda menetap selama jeda dan langsung diganti baris berikutnya,
+    // bukan muncul-hilang berkala.
+    private enum class MiniSpot { NONE, LYRIC, GAP_BRAND }
+    private var miniSpot = MiniSpot.NONE
+    // Keadaan render karaoke baris yang sedang tampil: jumlah
+    // karakter yang sudah "dinyanyikan" (menyala penuh) dan posisi
+    // gulir horizontal teks panjang. -1 = belum dirender, paksa
+    // render ulang. Hanya diubah updateMiniLyric().
+    private var karaokeSungChars = -1
+    private var karaokeScrollPx = 0f
+    // Cache per baris untuk tick karaoke (20fps): teks tampil dan
+    // waktu baris layak berikutnya hanya dihitung ulang saat indeks
+    // baris berubah atau lirik dimuat ulang (karaokeCacheIndex = -2
+    // memaksa hitung ulang), supaya tick tidak mengalokasi string
+    // dan memindai daftar baris tiap frame.
+    private var karaokeCacheIndex = -2
+    private var karaokeCacheDisplayText = ""
+    private var karaokeCacheNextDisplayableMs: Long? = null
     // Fase nama lagu pil kecil sudah selesai (nama sudah bergeser
     // hilang), jadi spot teks boleh diisi baris lirik aktif.
     private var miniTitleDone = false
@@ -173,11 +199,12 @@ internal class PagaskaIslandController(
         updateMiniLyric(animate = true)
         scheduleLyricTick()
     }
-    // Brand placeholder "Pagaska Music" di spot teks pil kecil,
-    // khusus lagu TANPA lirik yang bisa dipakai (ide Vex: sesekali
-    // muncul supaya UI tidak terlalu sunyi). Lagu yang punya lirik
-    // tidak pernah menampilkan brand — termasuk intro sebelum baris
-    // pertama dan jeda antar bait. Siklusnya: sesudah nama lagu
+    // Brand placeholder "Pagaska Music" berkala di spot teks pil
+    // kecil, khusus lagu TANPA lirik yang bisa dipakai (ide Vex:
+    // sesekali muncul supaya UI tidak terlalu sunyi). Lagu berlirik
+    // memakai brand yang sama secara menetap selama jeda antar
+    // bait/intro/outro (MiniSpot.GAP_BRAND di updateMiniLyric),
+    // bukan siklus berkala ini. Siklusnya: sesudah nama lagu
     // bergeser hilang, brand muncul di spot yang sama, bergeser
     // hilang ke cover, pil bersih, lalu berulang sesekali selama
     // lagu yang sama diputar (lihat maybeStartBrandCycle).
@@ -435,7 +462,7 @@ internal class PagaskaIslandController(
         updateEqualizer()
         // Seek/pause/play/ganti lagu masuk lewat render(): baris lirik
         // dievaluasi ulang di sini (hanya berubah bila indeks baris
-        // berubah) dan tick batas baris berikut dijadwalkan ulang.
+        // berubah) dan tick karaoke dijadwalkan ulang.
         updateMiniLyric(animate = true)
         scheduleLyricTick()
         // Brand placeholder lagu tanpa lirik: play memulai/melanjutkan
@@ -540,17 +567,21 @@ internal class PagaskaIslandController(
             miniTitleView,
             LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(7) },
         )
-        // Baris lirik aktif, di spot yang sama dengan nama lagu
-        // (sesudah nama bergeser hilang). Spot yang sama juga dipakai
-        // brand placeholder "Pagaska Music" pada lagu tanpa lirik.
-        // Lebar maksimum sama dengan nama lagu, ellipsize 1 baris,
-        // tanpa marquee. Mulai tersembunyi: fase nama lagu dulu,
-        // baru lirik/brand.
+        // Baris lirik aktif karaoke, di spot yang sama dengan nama
+        // lagu (sesudah nama bergeser hilang). Spot yang sama juga
+        // dipakai brand "Pagaska Music" (berkala pada lagu tanpa
+        // lirik, menetap selama jeda pada lagu berlirik). Lebar spot
+        // tetap dibatasi 140dp seperti nama lagu, tapi TANPA
+        // ellipsize: baris panjang digulir horizontal mengikuti kata
+        // yang sedang dinyanyikan (updateKaraokeFrame), jadi tidak
+        // ada isi yang dimakan "…". Mulai tersembunyi: fase nama
+        // lagu dulu, baru lirik/brand.
         miniLyricView = TextView(context).apply {
             textSize = 13f
             maxLines = 1
             maxWidth = dp(140)
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            ellipsize = null
+            setHorizontallyScrolling(true)
             setTextColor(islandInk)
             typeface = Typeface.DEFAULT_BOLD
             visibility = View.GONE
@@ -1027,6 +1058,8 @@ internal class PagaskaIslandController(
         mainHandler.removeCallbacks(lyricTickRunnable)
         hideMiniLyric(animate = false)
         currentLyricIndex = -2
+        miniSpot = MiniSpot.NONE
+        karaokeSungChars = -1
         if (!MINI_TITLE_ALWAYS_VISIBLE && MINI_TITLE_VISIBLE_MS <= 0L) {
             // Selalu bersih: nama tidak pernah ditampilkan, spot teks
             // langsung untuk baris lirik aktif.
@@ -1064,31 +1097,32 @@ internal class PagaskaIslandController(
         // masuk dari arah cover seperti kemunculan biasa.
         hideMiniLyric(animate = false)
         currentLyricIndex = -2
+        miniSpot = MiniSpot.NONE
+        karaokeSungChars = -1
         onMiniTitleDone()
     }
 
     /**
-     * Pulihkan teks pil kecil ke keadaan istirahat: lebar alami
-     * (WRAP_CONTENT, tetap dibatasi maxWidth 140dp), marginStart
-     * penuh, alpha penuh, tanpa geser. Dipakai sesudah animasi
-     * selesai DAN saat animasi dibatalkan (cancelMiniTextAnimations),
-     * supaya tidak ada lebar/alpha sisa yang membuat pil lebih lebar
-     * atau teks setengah transparan menetap. Brand memakai
-     * miniLyricView yang sama dengan baris lirik, jadi pemulihan
-     * judul + lirik ini sekaligus memulihkan brand.
+     * Pulihkan teks pil kecil ke keadaan istirahat: marginStart
+     * penuh, alpha penuh, tanpa geser. Lebar TIDAK disentuh di sini:
+     * lebar spot lirik/brand dipasang eksplisit per isi oleh
+     * setMiniSpotText/showBrand (dibatasi 140dp) dan lebar nama lagu
+     * tidak pernah eksplisit, jadi memulihkan lebar ke WRAP_CONTENT
+     * justru membuat baris karaoke panjang melar melewati batas.
+     * Dipakai sesudah animasi selesai DAN saat animasi dibatalkan
+     * (cancelMiniTextAnimations), supaya tidak ada alpha/geser sisa
+     * yang membuat teks setengah transparan menetap.
      */
     private fun restoreMiniTextLayout(view: TextView) {
         val params = view.layoutParams
         // Sudah pulih: jangan sentuh layoutParams, supaya pemanggilan
         // berulang dari render()/cancel tidak memicu layout pass baru.
-        if (params.width == LinearLayout.LayoutParams.WRAP_CONTENT &&
-            (params !is LinearLayout.LayoutParams || params.marginStart == dp(7)) &&
+        if ((params !is LinearLayout.LayoutParams || params.marginStart == dp(7)) &&
             view.alpha == 1f && view.translationX == 0f && view.translationY == 0f
         ) {
             return
         }
         view.layoutParams = params.apply {
-            width = LinearLayout.LayoutParams.WRAP_CONTENT
             if (this is LinearLayout.LayoutParams) marginStart = dp(7)
         }
         view.alpha = 1f
@@ -1147,7 +1181,7 @@ internal class PagaskaIslandController(
 
     /**
      * Fase nama lagu selesai: spot teks pil kecil bebas, baris lirik
-     * aktif boleh tampil dan tick batas baris mulai jalan.
+     * aktif boleh tampil dan tick karaoke mulai jalan.
      */
     private fun onMiniTitleDone() {
         miniTitleDone = true
@@ -1218,11 +1252,12 @@ internal class PagaskaIslandController(
     }
 
     /**
-     * Brand placeholder hanya untuk lagu yang benar-benar tidak
+     * Siklus brand berkala hanya untuk lagu yang benar-benar tidak
      * punya lirik yang bisa dipakai: hasil database sudah tiba
      * (lyricsResolved) dan tidak ada satu pun baris lirik yang
-     * layak tampil. Lagu berlirik tidak pernah eligible, jadi brand
-     * tidak flicker di intro/jeda antar bait.
+     * layak tampil. Lagu berlirik tidak pernah eligible untuk
+     * siklus ini — jeda antar bait/intro/outro-nya diisi brand
+     * menetap oleh updateMiniLyric (MiniSpot.GAP_BRAND).
      */
     private fun brandEligible(): Boolean =
         mode == IslandMode.MINI && miniTitleDone && lyricsResolved &&
@@ -1261,7 +1296,15 @@ internal class PagaskaIslandController(
         brandShowing = true
         brandHiding = false
         brandShownSinceTitleDone = true
+        miniSpot = MiniSpot.NONE
+        karaokeSungChars = -1
+        view.scrollTo(0, 0)
+        karaokeScrollPx = 0f
         view.text = "Pagaska Music"
+        view.layoutParams = view.layoutParams.apply {
+            width = LinearLayout.LayoutParams.WRAP_CONTENT
+            if (this is LinearLayout.LayoutParams) marginStart = dp(7)
+        }
         animateMiniTextIn(view)
         mainHandler.removeCallbacks(brandHideRunnable)
         mainHandler.postDelayed(brandHideRunnable, BRAND_PLACEHOLDER_VISIBLE_MS)
@@ -1307,6 +1350,9 @@ internal class PagaskaIslandController(
 
     private fun cancelMiniTextAnimations() {
         mainHandler.removeCallbacks(miniTitleFadeRunnable)
+        // Tick karaoke ikut berhenti: jalur yang kembali ke fase
+        // lirik (onMiniTitleDone) menjadwalkannya lagi.
+        mainHandler.removeCallbacks(lyricTickRunnable)
         // Siklus brand ikut dibatalkan: fungsi ini dipanggil saat
         // meninggalkan pil kecil (bola/pil besar/overlay dilepas),
         // saat fase nama lagu baru dimulai, dan saat masuk pil kecil
@@ -1356,6 +1402,9 @@ internal class PagaskaIslandController(
         lyricsLines = emptyList()
         lyricsOffsetMs = 0L
         currentLyricIndex = -2
+        miniSpot = MiniSpot.NONE
+        karaokeSungChars = -1
+        karaokeCacheIndex = -2
         lyricsResolved = false
         if (mediaId.isNullOrBlank()) {
             // Tanpa mediaId tidak ada lirik yang bisa diamati:
@@ -1370,7 +1419,11 @@ internal class PagaskaIslandController(
                 context.database.lyrics(mediaId),
                 context.database.song(mediaId),
             ) { entity, song ->
-                entity to (song?.song?.lyricsOffset ?: 0)
+                Triple(
+                    entity,
+                    song?.song?.lyricsOffset ?: 0,
+                    (song?.song?.duration ?: -1).toLong() * 1000L,
+                )
             }.catch {
                 // Fail-open: gagal baca database = pil kecil bersih.
                 // Clear the dead job's identity so the next render() for
@@ -1383,14 +1436,21 @@ internal class PagaskaIslandController(
                     updateMiniLyric(animate = false)
                     maybeStartBrandCycle()
                 }
-            }.collect { (entity, offset) ->
+            }.collect { (entity, offset, songDurationMs) ->
                 val parsed = withContext(Dispatchers.Default) {
                     runCatching {
                         val raw = entity?.lyrics
                         if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
                             emptyList()
                         } else {
-                            LyricsUtils.parseLyrics(raw)
+                            // Plain YouTube Music lyrics have no
+                            // timestamps: estimate line times from
+                            // the song duration so the pill shows
+                            // the line as it is sung (approximately)
+                            // instead of never showing lyrics at all.
+                            val durationMs = songDurationMs.takeIf { it > 0L }
+                                ?: (player?.duration ?: 0L)
+                            LyricsUtils.parseLyricsOrEstimate(raw, durationMs)
                         }
                     }.getOrDefault(emptyList())
                 }
@@ -1400,6 +1460,8 @@ internal class PagaskaIslandController(
                 lyricsOffsetMs = offset.toLong()
                 lyricsResolved = true
                 currentLyricIndex = -2
+                karaokeSungChars = -1
+                karaokeCacheIndex = -2
                 // Lirik yang bisa dipakai tiba (mis. baru selesai
                 // di-fetch di tengah lagu): brand menyerah, spot teks
                 // diambil alih baris lirik di updateMiniLyric.
@@ -1422,6 +1484,9 @@ internal class PagaskaIslandController(
         lyricsLines = emptyList()
         lyricsOffsetMs = 0L
         currentLyricIndex = -2
+        miniSpot = MiniSpot.NONE
+        karaokeSungChars = -1
+        karaokeCacheIndex = -2
         lyricsResolved = false
         cancelBrandCycle()
         mainHandler.removeCallbacks(lyricTickRunnable)
@@ -1447,107 +1512,333 @@ internal class PagaskaIslandController(
      * satu baris tersinkron yang layak tampil. Lirik tanpa timestamp
      * ter-parse jadi list kosong, dan lirik yang semua barisnya
      * kosong/simbol saja juga dihitung tidak usable — keduanya
-     * membuat spot teks kosong sepanjang lagu, jadi brand
-     * placeholder yang mengisinya sesekali. Sebaliknya, satu baris
-     * layak saja cukup membuat brand tidak pernah tampil, termasuk
-     * di intro dan jeda antar bait.
+     * membuat spot teks kosong sepanjang lagu, jadi brand berkala
+     * yang mengisinya sesekali. Sebaliknya, satu baris layak saja
+     * cukup membuat siklus brand berkala tidak pernah jalan; jeda
+     * lagu berlirik diisi brand menetap oleh updateMiniLyric.
      */
     private fun hasUsableLyrics(): Boolean =
         lyricsLines.any { isDisplayableLyricText(it.text) }
 
     /**
-     * Tampilkan baris lirik aktif di spot teks pil kecil (spot yang
-     * sama dengan nama lagu, sesudah nama bergeser hilang). Dipanggil
-     * dari render() (play/pause/seek/ganti lagu), tick batas baris,
-     * dan saat lirik selesai dimuat; UI hanya berubah bila indeks
-     * baris berubah. Baris kosong / jeda antar bait / sebelum baris
-     * pertama / tidak ada lirik = pil bersih (cover + equalizer).
-     * Pause tidak menyembunyikan baris terakhir: posisi beku, indeks
-     * sama, teks tetap tampil.
+     * Akhir nyanyian satu baris (ms, basis posisi + lyricsOffsetMs),
+     * untuk sorot progresif dan deteksi jeda:
+     * - Timing kata ada: akhir kata terakhir, persis definisi
+     *   lingkaran menunggu (IntervalIndicator) di player utama.
+     *   Pengecualian jujur: parser mengisi akhir kata terakhir
+     *   dengan awal baris berikutnya bila provider tidak memberi
+     *   timestamp akhir, jadi akhir yang menempel ke baris
+     *   berikutnya (atau outro yang absurd panjang) dibatasi
+     *   perkiraan durasi kata terakhir — tanpa batas itu jeda
+     *   tidak pernah terdeteksi dan sorot kata terakhir merayap
+     *   sepanjang instrumental.
+     * - Hanya timing baris: tidak ada data akhir nyanyian, jadi
+     *   diperkirakan dari panjang teks ([LINE_ONLY_MS_PER_CHAR],
+     *   dibatasi [LINE_ONLY_MIN_MS]..[LINE_ONLY_MAX_MS]) dan tidak
+     *   pernah melewati awal baris berikutnya. Ini perkiraan tempo
+     *   baca, bukan timing karangan yang diklaim presisi: baris
+     *   rapat tetap mengikuti batas baris asli.
+     */
+    private fun effectiveLineEndMs(entry: LyricsEntry, nextLineTimeMs: Long?): Long {
+        // Estimated plain lyrics: the distribution already spaces
+        // lines over the song, so a line runs until the next one
+        // appears; stanza blanks still produce the gap brand.
+        if (entry.isEstimated) return nextLineTimeMs ?: Long.MAX_VALUE
+        val words = entry.words
+        if (!words.isNullOrEmpty()) {
+            val last = words.last()
+            val lastStartMs = (last.startTime * 1000).toLong()
+            val lastEndMs = (last.endTime * 1000).toLong()
+            val capMs = lastStartMs +
+                (350L + last.text.length * 90L).coerceIn(500L, 2_200L)
+            return if (nextLineTimeMs != null && lastEndMs >= nextLineTimeMs) {
+                minOf(capMs, nextLineTimeMs)
+            } else if (nextLineTimeMs == null && lastEndMs > capMs) {
+                capMs
+            } else {
+                lastEndMs
+            }
+        }
+        val estimateMs = entry.time +
+            (entry.text.trim().length * LINE_ONLY_MS_PER_CHAR)
+                .coerceIn(LINE_ONLY_MIN_MS, LINE_ONLY_MAX_MS)
+        return if (nextLineTimeMs != null) minOf(estimateMs, nextLineTimeMs) else estimateMs
+    }
+
+    /**
+     * Teks tampil satu baris. Bila timing kata ada, teks dibangun
+     * dari kata-katanya sendiri (menghormati hasTrailingSpace)
+     * supaya batas karakter sorot persis sejajar kata; selain itu
+     * teks baris apa adanya.
+     */
+    private fun lyricDisplayText(entry: LyricsEntry): String {
+        val words = entry.words
+        if (words.isNullOrEmpty()) return entry.text.trim()
+        return buildString {
+            words.forEach { word ->
+                append(word.text)
+                if (word.hasTrailingSpace) append(' ')
+            }
+        }.trimEnd()
+    }
+
+    /**
+     * Jumlah karakter [displayText] yang sudah dinyanyikan pada
+     * [positionMs]: kata-per-kata mengikuti timing kata asli (kata
+     * aktif menyala progresif di dalam katanya), atau — hanya
+     * timing baris — fraksi posisi di dalam baris terhadap
+     * [effectiveLineEndMs]. Tidak ada timing yang dikarang di luar
+     * perkiraan akhir baris yang didokumentasikan di sana.
+     */
+    private fun sungCharCount(
+        entry: LyricsEntry,
+        displayText: String,
+        positionMs: Long,
+        lineEndMs: Long,
+    ): Int {
+        val words = entry.words
+        if (!words.isNullOrEmpty()) {
+            var sung = 0
+            var offset = 0
+            words.forEachIndexed { index, word ->
+                val wordStartMs = (word.startTime * 1000).toLong()
+                val rawEndMs = (word.endTime * 1000).toLong()
+                // Kata terakhir memakai akhir efektif baris (bisa
+                // dibatasi perkiraan, lihat effectiveLineEndMs);
+                // kata lain tidak melewati awal kata berikutnya.
+                val wordEndMs = if (index == words.lastIndex) {
+                    lineEndMs
+                } else {
+                    minOf(rawEndMs, (words[index + 1].startTime * 1000).toLong())
+                }
+                val wordChars = word.text.length
+                sung = when {
+                    positionMs >= wordEndMs -> offset + wordChars +
+                        if (word.hasTrailingSpace && index != words.lastIndex) 1 else 0
+                    positionMs <= wordStartMs -> sung
+                    wordEndMs > wordStartMs -> offset +
+                        ((positionMs - wordStartMs).toFloat() /
+                            (wordEndMs - wordStartMs) * wordChars).toInt()
+                    else -> sung
+                }
+                offset += wordChars + if (word.hasTrailingSpace) 1 else 0
+            }
+            return sung.coerceIn(0, displayText.length)
+        }
+        if (lineEndMs <= entry.time) return displayText.length
+        val fraction = ((positionMs - entry.time).toFloat() /
+            (lineEndMs - entry.time)).coerceIn(0f, 1f)
+        return (fraction * displayText.length).roundToInt()
+            .coerceIn(0, displayText.length)
+    }
+
+    /**
+     * Pasang isi baru spot teks (baris lirik atau brand jeda):
+     * lebar eksplisit dibatasi 140dp dipasang SEKALI (satu resize
+     * window, pil tetap paten tengah-atas), gulir direset, lalu
+     * teks masuk dengan geser+fade singkat. Teks dipasang seketika
+     * (bukan crossfade tertunda) supaya tick karaoke berikutnya
+     * langsung menyorot baris yang benar.
+     */
+    private fun setMiniSpotText(view: TextView, text: CharSequence, animate: Boolean) {
+        stopMiniTextAnimator()
+        view.animate().cancel()
+        view.text = text
+        val textWidthPx = ceil(view.paint.measureText(text.toString())).toInt()
+        view.layoutParams = view.layoutParams.apply {
+            width = minOf(dp(140), textWidthPx.coerceAtLeast(1))
+            if (this is LinearLayout.LayoutParams) marginStart = dp(7)
+        }
+        view.scrollTo(0, 0)
+        karaokeScrollPx = 0f
+        if (animate && view.visibility == View.VISIBLE) {
+            view.alpha = 0.35f
+            view.translationX = 0f
+            view.translationY = dp(4).toFloat()
+            view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(180L)
+                .start()
+        } else if (animate) {
+            animateMiniTextIn(view)
+        } else {
+            view.visibility = View.VISIBLE
+            restoreMiniTextLayout(view)
+        }
+    }
+
+    /**
+     * Satu frame karaoke baris yang sedang tampil: sorot karakter
+     * yang sudah dinyanyikan dengan tinta penuh, sisanya tinta
+     * redup, dan gulir teks panjang supaya titik nyanyi tetap
+     * terlihat di dalam spot 140dp (tanpa ellipsize). Spannable
+     * hanya dibangun ulang saat jumlah karakter menyala berubah;
+     * gulir dihaluskan per tick. Lebar window tidak berubah di
+     * sini — hanya span dan scrollX.
+     */
+    private fun updateKaraokeFrame(
+        view: TextView,
+        entry: LyricsEntry,
+        displayText: String,
+        positionMs: Long,
+        lineEndMs: Long,
+    ) {
+        val sung = sungCharCount(entry, displayText, positionMs, lineEndMs)
+        if (sung != karaokeSungChars) {
+            karaokeSungChars = sung
+            val dimInk = Color.argb(
+                150, Color.red(islandInk), Color.green(islandInk), Color.blue(islandInk),
+            )
+            view.text = SpannableStringBuilder(displayText).apply {
+                if (sung > 0) {
+                    setSpan(
+                        ForegroundColorSpan(islandInk), 0, sung,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                }
+                if (sung < displayText.length) {
+                    setSpan(
+                        ForegroundColorSpan(dimInk), sung, displayText.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                }
+            }
+        }
+        val spotWidthPx = view.width.takeIf { it > 0 } ?: dp(140)
+        val textWidthPx = view.paint.measureText(displayText)
+        val maxScrollPx = (textWidthPx - spotWidthPx).coerceAtLeast(0f)
+        if (maxScrollPx <= 0f) {
+            if (karaokeScrollPx != 0f) {
+                karaokeScrollPx = 0f
+                view.scrollTo(0, 0)
+            }
+            return
+        }
+        val sungWidthPx = view.paint.measureText(displayText, 0, sung)
+        // Titik nyanyi dijaga sedikit kanan dari tengah spot supaya
+        // kata berikutnya ikut terlihat; awal dan akhir baris
+        // mentok di tepi teksnya sendiri.
+        val targetPx = (sungWidthPx - spotWidthPx * 0.55f)
+            .coerceIn(0f, maxScrollPx)
+        val deltaPx = targetPx - karaokeScrollPx
+        karaokeScrollPx = if (abs(deltaPx) < 1f) {
+            targetPx
+        } else {
+            karaokeScrollPx + deltaPx * 0.35f
+        }
+        view.scrollTo(karaokeScrollPx.roundToInt(), 0)
+    }
+
+    /**
+     * Evaluasi spot teks pil kecil pada fase lirik (sesudah nama
+     * lagu bergeser hilang). Dipanggil dari render()
+     * (play/pause/seek/ganti lagu), tick karaoke selama diputar,
+     * dan saat lirik selesai dimuat.
+     *
+     * - Baris aktif: karaoke kata-per-kata bila timing kata ada,
+     *   sorot+gulir progresif berbasis timing baris bila tidak.
+     * - Jeda antar bait/intro/outro — keadaan yang sama dengan
+     *   lingkaran menunggu di player utama (akhir nyanyian baris
+     *   sebelumnya sudah lewat dan baris layak berikutnya masih
+     *   jauh): brand "Pagaska Music" menetap, bukan stuck di lirik
+     *   terakhir. Begitu baris berikutnya mulai, lirik kembali.
+     *   Jeda pendek (< [GAP_BRAND_MIN_REMAINING_MS] ke baris
+     *   berikutnya) mempertahankan baris selesai menyala penuh,
+     *   supaya brand tidak berkedip di sela baris rapat.
+     * - Pause: posisi beku, jadi sorot/gulir/brand membeku persis
+     *   di keadaan terakhir — tidak stuck membingungkan dan tidak
+     *   ada tick yang berjalan. Seek saat pause mengevaluasi ulang
+     *   lewat render().
+     * - Tanpa lirik usable: spot diarbitrasi siklus brand berkala
+     *   (maybeStartBrandCycle), fungsi ini hanya membersihkan.
      */
     private fun updateMiniLyric(animate: Boolean) {
         val view = miniLyricView ?: return
-        // Brand placeholder sedang mengisi spot teks (lagu tanpa
-        // lirik): evaluasi lirik tidak boleh menyembunyikannya.
-        // Bila lirik usable tiba-tiba ada, collect membatalkan brand
-        // dulu (cancelBrandCycle) sebelum memanggil fungsi ini, jadi
-        // baris lirik tetap mengambil alih spot.
+        // Brand berkala sedang mengisi spot teks (lagu tanpa lirik):
+        // evaluasi lirik tidak boleh menyembunyikannya. Bila lirik
+        // usable tiba-tiba ada, collect membatalkan brand dulu
+        // (cancelBrandCycle) sebelum memanggil fungsi ini.
         if (brandShowing && !hasUsableLyrics()) return
-        val index = if (mode == IslandMode.MINI && miniTitleDone && lyricsLines.isNotEmpty()) {
-            LyricsUtils.findCurrentLineIndex(
-                lyricsLines,
-                (player?.currentPosition ?: 0L) + lyricsOffsetMs,
-            )
-        } else {
-            -1
-        }
-        val text = lyricTextAt(index)
-        if (text == null) {
-            currentLyricIndex = index
-            hideMiniLyric(animate)
-            return
-        }
-        if (index == currentLyricIndex && view.visibility == View.VISIBLE &&
-            view.text?.toString() == text
-        ) {
-            return
-        }
-        currentLyricIndex = index
-        if (view.visibility == View.VISIBLE && animate) {
-            // Ganti baris: satu crossfade + geser vertikal singkat.
-            // Animator teks dihentikan dan lebar dikembalikan ke
-            // WRAP_CONTENT supaya baris baru tidak terpotong lebar
-            // baris lama; lebar baru dipasang sekali saat teks
-            // diganti di tengah crossfade (satu resize window),
-            // tanpa transisi bounds dan tanpa animasi lebar per frame.
-            stopMiniTextAnimator()
-            view.layoutParams = view.layoutParams.apply {
-                width = LinearLayout.LayoutParams.WRAP_CONTENT
-                if (this is LinearLayout.LayoutParams) marginStart = dp(7)
+        if (mode != IslandMode.MINI || !miniTitleDone || !hasUsableLyrics()) {
+            currentLyricIndex = -1
+            if (miniSpot != MiniSpot.NONE) {
+                miniSpot = MiniSpot.NONE
+                karaokeSungChars = -1
+                hideMiniLyric(animate)
             }
-            view.translationX = 0f
-            view.animate().cancel()
-            view.animate()
-                .alpha(0f)
-                .translationY(dp(4).toFloat())
-                .setDuration(120L)
-                .withEndAction {
-                    // Baris bisa sudah berganti lagi selagi fade-out:
-                    // pulihkan alpha/geser supaya teks tidak tertinggal
-                    // transparan; evaluasi berikutnya yang memasang
-                    // baris yang benar.
-                    if (currentLyricIndex != index) {
-                        view.alpha = 1f
-                        view.translationY = 0f
-                        return@withEndAction
-                    }
-                    view.text = text
-                    view.translationY = -dp(4).toFloat()
-                    view.animate()
-                        .alpha(1f)
-                        .translationY(0f)
-                        .setDuration(160L)
-                        .start()
-                }
-                .start()
-        } else {
-            stopMiniTextAnimator()
-            view.animate().cancel()
-            view.text = text
-            if (animate) {
-                // Muncul dari bersih: masuk dari arah cover seperti
-                // nama lagu.
-                animateMiniTextIn(view)
+            return
+        }
+        val positionMs = (player?.currentPosition ?: 0L) + lyricsOffsetMs
+        val index = LyricsUtils.findCurrentLineIndex(lyricsLines, positionMs)
+        val entry = lyricsLines.getOrNull(index)
+        val text = entry?.let { lyricTextAt(index) }
+        // Baris layak berikutnya (melewati baris kosong/simbol),
+        // dari cache per indeks baris; awal baris sesudah baris
+        // aktif apa pun jenisnya dibaca langsung.
+        if (karaokeCacheIndex != index) {
+            karaokeCacheIndex = index
+            karaokeCacheDisplayText = entry?.let { lyricDisplayText(it) } ?: ""
+            karaokeCacheNextDisplayableMs = (index + 1 until lyricsLines.size)
+                .firstOrNull { lyricTextAt(it) != null }
+                ?.let { lyricsLines[it].time }
+        }
+        val nextDisplayableTimeMs = karaokeCacheNextDisplayableMs
+        val nextLineTimeMs = lyricsLines.getOrNull(index + 1)?.time
+
+        val spot: MiniSpot
+        val lineEndMs: Long
+        if (entry == null || text == null) {
+            // Intro (belum ada baris) atau baris kosong/simbol
+            // (jeda antar bait yang ditandai provider): brand bila
+            // baris layak berikutnya masih jauh atau tidak ada lagi
+            // (outro); bersih bila lirik berikutnya sudah dekat.
+            lineEndMs = entry?.time ?: 0L
+            spot = if (nextDisplayableTimeMs == null ||
+                nextDisplayableTimeMs - positionMs >= GAP_BRAND_MIN_REMAINING_MS
+            ) {
+                MiniSpot.GAP_BRAND
             } else {
-                view.visibility = View.VISIBLE
-                restoreMiniTextLayout(view)
+                MiniSpot.NONE
             }
+        } else {
+            lineEndMs = effectiveLineEndMs(entry, nextLineTimeMs)
+            spot = if (positionMs > lineEndMs + GAP_GRACE_MS &&
+                (nextDisplayableTimeMs == null ||
+                    nextDisplayableTimeMs - positionMs >= GAP_BRAND_MIN_REMAINING_MS)
+            ) {
+                MiniSpot.GAP_BRAND
+            } else {
+                MiniSpot.LYRIC
+            }
+        }
+
+        if (spot != miniSpot || (spot == MiniSpot.LYRIC && index != currentLyricIndex)) {
+            miniSpot = spot
+            currentLyricIndex = index
+            karaokeSungChars = -1
+            when (spot) {
+                MiniSpot.LYRIC -> setMiniSpotText(
+                    view, karaokeCacheDisplayText, animate,
+                )
+                MiniSpot.GAP_BRAND -> setMiniSpotText(view, "Pagaska Music", animate)
+                MiniSpot.NONE -> hideMiniLyric(animate)
+            }
+        } else {
+            currentLyricIndex = index
+        }
+        if (spot == MiniSpot.LYRIC && entry != null) {
+            updateKaraokeFrame(
+                view, entry, karaokeCacheDisplayText, positionMs, lineEndMs,
+            )
         }
     }
 
     private fun hideMiniLyric(animate: Boolean) {
         val view = miniLyricView ?: return
         view.animate().cancel()
+        view.scrollTo(0, 0)
+        karaokeScrollPx = 0f
         if (view.visibility != View.VISIBLE) {
             restoreMiniTextLayout(view)
             return
@@ -1582,26 +1873,25 @@ internal class PagaskaIslandController(
     }
 
     /**
-     * Jadwalkan pembaruan tepat di batas baris berikutnya (bukan
-     * polling per frame): satu callback Handler per baris. Dijadwal
-     * ulang dari render() (play/pause/seek/ganti lagu), sesudah nama
-     * lagu hilang, saat lirik selesai dimuat, dan sesudah tiap tick.
-     * Pause = tidak ada tick; baris terakhir tetap tampil dan
-     * render() saat play menjadwalkan lagi.
+     * Tick karaoke selama pil kecil tampil, fase lirik berjalan,
+     * lagu berlirik usable, dan diputar: satu callback Handler per
+     * [KARAOKE_TICK_MS] untuk sorot kata, gulir, dan transisi
+     * baris/jeda/brand. Dijadwal ulang dari render()
+     * (play/pause/seek/ganti lagu), sesudah nama lagu hilang, saat
+     * lirik selesai dimuat, dan sesudah tiap tick. Pause/mode
+     * lain/lockscreen/lagu tanpa lirik = tidak ada tick sama sekali
+     * (nol kerja saat idle; brand berkala lagu tanpa lirik memakai
+     * timernya sendiri).
      */
     private fun scheduleLyricTick() {
         mainHandler.removeCallbacks(lyricTickRunnable)
-        if (mode != IslandMode.MINI || !miniTitleDone || lyricsLines.isEmpty()) return
-        val activePlayer = player ?: return
-        if (!activePlayer.isPlaying) return
-        val position = activePlayer.currentPosition + lyricsOffsetMs
-        val index = LyricsUtils.findCurrentLineIndex(lyricsLines, position)
-        val next = lyricsLines.getOrNull(index + 1) ?: return
-        // findCurrentLineIndex memakai ambang 100ms: baris berikut
-        // menjadi aktif saat posisi melewati waktunya dikurangi 100ms.
-        val speed = activePlayer.playbackParameters.speed.takeIf { it > 0f } ?: 1f
-        val delay = ((next.time - 100L - position) / speed).toLong().coerceIn(50L, 60_000L)
-        mainHandler.postDelayed(lyricTickRunnable, delay)
+        if (mode != IslandMode.MINI || !miniTitleDone || !hasUsableLyrics()) return
+        if (player?.isPlaying != true) return
+        val speed = player?.playbackParameters?.speed?.takeIf { it > 0f } ?: 1f
+        mainHandler.postDelayed(
+            lyricTickRunnable,
+            (KARAOKE_TICK_MS / speed).toLong().coerceIn(16L, 250L),
+        )
     }
 
     /**
@@ -2010,6 +2300,9 @@ internal class PagaskaIslandController(
         showingMode = null
         miniTitleDone = false
         currentLyricIndex = -2
+        miniSpot = MiniSpot.NONE
+        karaokeSungChars = -1
+        karaokeScrollPx = 0f
         pillView = null
         miniView = null
         miniCoverView = null
@@ -2087,6 +2380,43 @@ internal class PagaskaIslandController(
          * sesudah nama lagu, tidak diulangi.
          */
         const val BRAND_PLACEHOLDER_REPEAT_MS = 45_000L
+
+        /**
+         * Interval tick karaoke pil kecil selama diputar. 50ms
+         * (20fps) cukup halus untuk sorot kata dan gulir teks
+         * panjang tanpa membebani overlay; player utama memakai
+         * 8ms, tapi itu layar penuh yang memang sedang ditatap.
+         */
+        const val KARAOKE_TICK_MS = 50L
+
+        /**
+         * Brand jeda hanya tampil bila baris layak berikutnya
+         * masih sejauh ini (atau tidak ada lagi). Di bawahnya
+         * baris selesai dipertahankan menyala penuh / spot bersih
+         * sesaat, supaya brand tidak berkedip di sela baris rapat.
+         * Player utama memakai ambang jeda 4 detik untuk lingkaran
+         * menunggunya; pil kecil memakai ambang lebih pendek
+         * karena brand-nya teks yang terbaca seketika.
+         */
+        const val GAP_BRAND_MIN_REMAINING_MS = 1_800L
+
+        /**
+         * Napas sesudah akhir nyanyian baris sebelum brand jeda
+         * mengambil alih, supaya kata terakhir sempat terlihat
+         * selesai menyala.
+         */
+        const val GAP_GRACE_MS = 600L
+
+        /**
+         * Perkiraan tempo nyanyi untuk lirik yang hanya punya
+         * timing baris (tanpa timing kata): akhir nyanyian
+         * diperkirakan dari panjang teks, dibatasi
+         * [LINE_ONLY_MIN_MS]..[LINE_ONLY_MAX_MS] dan tidak pernah
+         * melewati awal baris berikutnya.
+         */
+        const val LINE_ONLY_MS_PER_CHAR = 115L
+        const val LINE_ONLY_MIN_MS = 1_800L
+        const val LINE_ONLY_MAX_MS = 7_000L
     }
 }
 

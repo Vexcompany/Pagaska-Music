@@ -33,7 +33,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,6 +81,7 @@ import com.metrolist.music.ui.component.Material3MenuGroup
 import com.metrolist.music.ui.component.Material3MenuItemData
 import com.metrolist.music.ui.component.NewAction
 import com.metrolist.music.ui.component.NewActionGrid
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.YouTubeListItem
 import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.exportYouTubePlaylistAsCSV
@@ -292,12 +292,12 @@ fun YouTubePlaylistMenu(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showRemoveDownloadDialog = false },
                 ) {
                     Text(text = stringResource(android.R.string.cancel))
                 }
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                         songs.forEach { song ->

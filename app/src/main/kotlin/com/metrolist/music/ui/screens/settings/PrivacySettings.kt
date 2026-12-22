@@ -20,7 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +41,7 @@ import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberPreference
@@ -80,13 +80,13 @@ fun PrivacySettings(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showClearListenHistoryDialog = false },
                 ) {
                     Text(text = stringResource(android.R.string.cancel))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showClearListenHistoryDialog = false
                         database.query {
@@ -115,13 +115,13 @@ fun PrivacySettings(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showClearSearchHistoryDialog = false },
                 ) {
                     Text(text = stringResource(android.R.string.cancel))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showClearSearchHistoryDialog = false
                         database.query {

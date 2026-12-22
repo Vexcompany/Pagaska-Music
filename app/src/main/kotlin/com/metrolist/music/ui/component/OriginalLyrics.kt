@@ -69,7 +69,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -171,6 +170,7 @@ import com.metrolist.music.lyrics.LyricsUtils.isRussian
 import com.metrolist.music.lyrics.LyricsUtils.isSerbian
 import com.metrolist.music.lyrics.LyricsUtils.isUkrainian
 import com.metrolist.music.lyrics.LyricsUtils.parseLyrics
+import com.metrolist.music.lyrics.LyricsUtils.parseLyricsOrEstimate
 import com.metrolist.music.lyrics.LyricsUtils.romanizeChinese
 import com.metrolist.music.lyrics.LyricsUtils.romanizeCyrillic
 import com.metrolist.music.lyrics.LyricsUtils.romanizeHindi
@@ -275,7 +275,7 @@ fun OriginalLyrics(
     val enabledLanguages = decodedList.filter { (_, checked) -> checked }.map { (lang, _) -> lang }
 
     val lines =
-        remember(lyrics, scope) {
+        remember(lyrics, scope, mediaMetadata?.duration) {
             if (lyrics == null || lyrics == LYRICS_NOT_FOUND) {
                 emptyList()
             } else if (lyrics.startsWith("[")) {
@@ -345,8 +345,13 @@ fun OriginalLyrics(
                         listOf(LyricsEntry.HEAD_LYRICS_ENTRY) + it
                     }
             } else {
-                lyrics.lines().mapIndexed { index, line ->
-                    val newEntry = LyricsEntry(index * 100L, line)
+                // Plain lyrics (YouTube Music): estimated line times
+                // from the song duration so the active line follows
+                // playback instead of sitting untimed.
+                parseLyricsOrEstimate(lyrics, (mediaMetadata?.duration ?: 0) * 1000L)
+                    .map { estimated ->
+                    val line = estimated.text
+                    val newEntry = LyricsEntry(estimated.time, line, isEstimated = estimated.isEstimated)
 
                     scope.launch {
                         val text = if (romanizeCyrillicByLine) line else lyrics
@@ -373,7 +378,7 @@ fun OriginalLyrics(
                 }
             }
         }
-    val isSynced = remember(lyrics) { lyricsTextLooksSynced(lyrics) }
+    val isSynced = remember(lyrics, lines) { lyricsTextLooksSynced(lyrics) || lines.any { it.isEstimated } }
 
     // State for translation status
     val translationStatus by LyricsTranslationHelper.status.collectAsStateWithLifecycle()
@@ -2472,7 +2477,7 @@ fun OriginalLyrics(
 
                         if (shareBackgroundSource != LyricsShareBackgroundSource.COVER) {
                             if (sharePhotoBitmap == null) {
-                                OutlinedButton(
+                                PagaskaOutlinedButton(
                                     onClick = {
                                         if (shareBackgroundSource == LyricsShareBackgroundSource.CAMERA) {
                                             launchShareCamera()
@@ -2501,7 +2506,7 @@ fun OriginalLyrics(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.padding(vertical = 4.dp),
                                 ) {
-                                    OutlinedButton(
+                                    PagaskaOutlinedButton(
                                         onClick = {
                                             if (shareBackgroundSource == LyricsShareBackgroundSource.CAMERA) {
                                                 launchShareCamera()
@@ -2512,9 +2517,9 @@ fun OriginalLyrics(
                                     ) {
                                         Text(stringResource(id = R.string.share_lyrics_change_photo))
                                     }
-                                    OutlinedButton(
+                                    PagaskaOutlinedButton(
                                         onClick = {
-                                            val bitmap = sharePhotoBitmap ?: return@OutlinedButton
+                                            val bitmap = sharePhotoBitmap ?: return@PagaskaOutlinedButton
                                             scope.launch {
                                                 val rotated =
                                                     withContext(Dispatchers.Default) {
@@ -2672,7 +2677,7 @@ fun OriginalLyrics(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            OutlinedButton(
+                            PagaskaOutlinedButton(
                                 onClick = { exportLyricsImage(saveToGallery = true) },
                                 modifier = Modifier.weight(1f),
                             ) {

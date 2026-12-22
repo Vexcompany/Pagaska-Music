@@ -26,6 +26,8 @@ object MessageTypes {
     const val CHAT = "chat"
     const val REQUEST_SYNC = "request_sync"
     const val RECONNECT = "reconnect"
+    const val SET_AUTO_APPROVAL = "set_auto_approval"
+    const val SET_AVATAR = "set_avatar"
     const val SUGGEST_TRACK = "suggest_track"
     const val APPROVE_SUGGESTION = "approve_suggestion"
     const val REJECT_SUGGESTION = "reject_suggestion"
@@ -51,6 +53,10 @@ object MessageTypes {
     const val SUGGESTION_RECEIVED = "suggestion_received"
     const val SUGGESTION_APPROVED = "suggestion_approved"
     const val SUGGESTION_REJECTED = "suggestion_rejected"
+    const val JOIN_PENDING = "join_pending"
+    const val AUTO_APPROVAL_CHANGED = "auto_approval_changed"
+    const val USER_AVATAR = "user_avatar"
+    const val AVATAR_UPDATED = "avatar_updated"
 }
 
 /**
@@ -79,7 +85,7 @@ data class TrackInfo(
     val title: String,
     val artist: String,
     val album: String? = null,
-    val duration: Long, // milliseconds
+    @SerialName("duration_ms") val duration: Long, // milliseconds
     val thumbnail: String? = null,
     @SerialName("suggested_by") val suggestedBy: String? = null
 )
@@ -92,7 +98,26 @@ data class UserInfo(
     @SerialName("user_id") val userId: String,
     val username: String,
     @SerialName("is_host") val isHost: Boolean,
-    @SerialName("is_connected") val isConnected: Boolean = true
+    @SerialName("is_connected") val isConnected: Boolean = true,
+    // Legacy room avatar (see RoomAvatar): a small base64 JPEG copy
+    // of a custom profile photo, or the exact default-logo marker
+    // while they have none (the UI renders its bundled Pagaska
+    // logo). Still sent as a fallback when a profile sync fails,
+    // and by older clients. Null when the server profile below
+    // covers this participant, or from very old clients (the UI
+    // then shows an initial).
+    val avatar: String? = null,
+    // The participant's anonymous persistent id (their server
+    // profile identity, stable across rooms; not the room-scoped
+    // user_id above). Null from older servers/clients.
+    @SerialName("persistent_user_id") val persistentUserId: String? = null,
+    // Server avatar path (`/avatars/<id>/<hash>.jpg`) for a custom
+    // photo stored on the Pagaska server (expires after 7 days);
+    // peers download/cache that small JPEG. Null for the logo.
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    // Server avatar kind: a custom photo kind, or a logo kind while
+    // the participant has no accepted custom photo.
+    @SerialName("avatar_kind") val avatarKind: String? = null
 )
 
 /**
@@ -116,7 +141,39 @@ data class RoomState(
 
 @Serializable
 data class CreateRoomPayload(
-    val username: String
+    val username: String,
+    // Host legacy avatar fallback, sent in the POST /rooms body
+    // (see RoomAvatar). Omitted when the server profile covers the
+    // host; the logo marker when the photo must not be shown.
+    val avatar: String? = null,
+    // Host anonymous persistent id, so the server can attach the
+    // stored server profile (name/photo) to the room participant.
+    @SerialName("user_id") val userId: String? = null
+)
+
+/**
+ * Guest legacy avatar fallback, sent as `set_avatar` right after
+ * the guest socket opens, before the host decides on the join
+ * request, so the host sees the avatar on the request itself: a
+ * small custom-photo copy, or the exact default-logo marker
+ * (never the logo as an image). Only sent when the guest's server
+ * profile does not already cover them (sync failure fallback, or
+ * a photo the server rejected, which sends the marker instead).
+ * The guest's anonymous id travels in the `X-User-Id` header.
+ */
+@Serializable
+data class SetAvatarPayload(
+    val avatar: String? = null
+)
+
+/** A participant's avatar changed while the room is running. */
+@Serializable
+data class AvatarUpdatedPayload(
+    @SerialName("user_id") val userId: String,
+    val avatar: String? = null,
+    @SerialName("persistent_user_id") val persistentUserId: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("avatar_kind") val avatarKind: String? = null
 )
 
 @Serializable
@@ -149,6 +206,11 @@ data class PlaybackActionPayload(
     @SerialName("server_time") val serverTime: Long? = null,
     val revision: Long = 0L,
     @SerialName("captured_at_server_time") val capturedAtServerTime: Long? = null,
+    // Only meaningful on change_track: the JSON v2 server starts the new
+    // track playing unless this is explicitly false. The manager sends a
+    // separate PLAY right after when the host is actually playing, which
+    // is the behaviour the old server had built in.
+    @SerialName("is_playing") val isPlaying: Boolean? = null,
 )
 
 @Serializable
@@ -182,7 +244,25 @@ data class ChatPayload(
 
 @Serializable
 data class SuggestTrackPayload(
-    @SerialName("track_info") val trackInfo: TrackInfo
+    @SerialName("track_info") val trackInfo: TrackInfo,
+    // Client-generated so the guest can recognise the approval/rejection
+    // of its own suggestion; the server echoes it back unchanged.
+    @SerialName("suggestion_id") val suggestionId: String? = null
+)
+
+@Serializable
+data class SetAutoApprovalPayload(
+    val enabled: Boolean
+)
+
+@Serializable
+data class JoinPendingPayload(
+    @SerialName("user_id") val userId: String
+)
+
+@Serializable
+data class AutoApprovalChangedPayload(
+    val enabled: Boolean
 )
 
 @Serializable
@@ -228,7 +308,11 @@ data class RoomCreatedPayload(
 @Serializable
 data class JoinRequestPayload(
     @SerialName("user_id") val userId: String,
-    val username: String
+    val username: String,
+    val avatar: String? = null,
+    @SerialName("persistent_user_id") val persistentUserId: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("avatar_kind") val avatarKind: String? = null
 )
 
 @Serializable
@@ -247,13 +331,18 @@ data class JoinRejectedPayload(
 @Serializable
 data class UserJoinedPayload(
     @SerialName("user_id") val userId: String,
-    val username: String
+    val username: String,
+    val avatar: String? = null,
+    @SerialName("persistent_user_id") val persistentUserId: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("avatar_kind") val avatarKind: String? = null
 )
 
 @Serializable
 data class UserLeftPayload(
     @SerialName("user_id") val userId: String,
-    val username: String
+    val username: String,
+    val reason: String? = null
 )
 
 @Serializable
@@ -304,6 +393,9 @@ data class SyncStatePayload(
     val queue: List<TrackInfo>? = null,
     val volume: Float? = null,
     val revision: Long = 0L,
+    // Participants from the wrapped room state, so a sync also
+    // refreshes names/avatars, not only playback.
+    val users: List<UserInfo> = emptyList(),
 )
 
 @Serializable

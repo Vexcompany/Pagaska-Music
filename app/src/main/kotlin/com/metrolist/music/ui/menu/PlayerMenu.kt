@@ -8,6 +8,7 @@ package com.metrolist.music.ui.menu
 import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.res.Configuration
@@ -48,7 +49,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,7 +88,10 @@ import com.metrolist.music.R
 import com.metrolist.music.constants.ListItemHeight
 import com.metrolist.music.constants.VarispeedKey
 import com.metrolist.music.listentogether.ConnectionState
+import com.metrolist.music.profile.LocalProfile
 import com.metrolist.music.listentogether.ListenTogetherEvent
+import com.metrolist.music.listentogether.RoomAvatar
+import com.metrolist.music.listentogether.UserInfo
 import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.playback.ExoDownloadService
 import com.metrolist.music.db.entities.Song
@@ -99,9 +102,14 @@ import com.metrolist.music.ui.component.Material3MenuGroup
 import com.metrolist.music.ui.component.Material3MenuItemData
 import com.metrolist.music.ui.component.NewAction
 import com.metrolist.music.ui.component.NewActionGrid
+import com.metrolist.music.ui.component.PagaskaTextButton
+import com.metrolist.music.ui.component.PrivacyConsentDialog
 import com.metrolist.music.ui.component.VolumeSlider
+import com.metrolist.music.ui.screens.ParticipantAvatar
+import com.metrolist.music.ui.screens.SaveParticipantPhotoDialog
 import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.log2
 import kotlin.math.pow
@@ -786,7 +794,7 @@ fun TempoPitchDialog(onDismiss: () -> Unit) {
             Text(stringResource(R.string.tempo_and_pitch))
         },
         dismissButton = {
-            TextButton(
+            PagaskaTextButton(
                 onClick = {
                     tempo = 1f
                     transposeValue = 0
@@ -797,7 +805,7 @@ fun TempoPitchDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(
+            PagaskaTextButton(
                 onClick = onDismiss,
             ) {
                 Text(stringResource(android.R.string.ok))
@@ -852,7 +860,7 @@ fun SpeedDialog(onDismiss: () -> Unit) {
             Text(stringResource(R.string.speed))
         },
         dismissButton = {
-            TextButton(
+            PagaskaTextButton(
                 onClick = {
                     speed = 1f
                     updatePlaybackParameters()
@@ -862,7 +870,7 @@ fun SpeedDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(
+            PagaskaTextButton(
                 onClick = onDismiss,
             ) {
                 Text(stringResource(android.R.string.ok))
@@ -1003,10 +1011,12 @@ fun ListenTogetherDialog(
     val pendingJoinRequests by listenTogetherManager.pendingJoinRequests.collectAsStateWithLifecycle()
     val pendingSuggestions by listenTogetherManager.pendingSuggestions.collectAsStateWithLifecycle()
 
-    // Load saved username
+    // Participant name from the local profile (profile name, or the
+    // stable RYVN#xxxx default); prefills the field below.
     var savedUsername by rememberPreference(com.metrolist.music.constants.ListenTogetherUsernameKey, "")
     var roomCodeInput by rememberSaveable { mutableStateOf("") }
-    var usernameInput by rememberSaveable { mutableStateOf(savedUsername) }
+    var usernameInput by rememberSaveable { mutableStateOf("") }
+    var participantName by remember { mutableStateOf("") }
 
     // Local UI state for join/create actions
     var isCreatingRoom by rememberSaveable { mutableStateOf(false) }
@@ -1016,14 +1026,48 @@ fun ListenTogetherDialog(
     // User action menu state
     var selectedUserForMenu by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedUsername by rememberSaveable { mutableStateOf<String?>(null) }
+    // Participant whose custom photo may be saved to the gallery.
+    // Only ever set for a custom photo, never for the default logo.
+    var savePhotoUser by remember { mutableStateOf<UserInfo?>(null) }
+
+    // Privacy & Policy consent gates Listen Together; without it
+    // create/join offer the consent dialog instead.
+    var hasPrivacyConsent by remember { mutableStateOf(true) }
+    var showPrivacyConsent by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        hasPrivacyConsent =
+            withContext(Dispatchers.IO) { LocalProfile.hasPrivacyConsent(context) }
+    }
+    if (showPrivacyConsent) {
+        PrivacyConsentDialog(
+            onGranted = {
+                showPrivacyConsent = false
+                hasPrivacyConsent = true
+            },
+            onDeclined = { showPrivacyConsent = false },
+        )
+    }
 
     // Localized helper strings
     val waitingForApprovalText = stringResource(R.string.waiting_for_approval)
-    val invalidRoomCodeText = stringResource(R.string.invalid_room_code)
     val joinRequestDeniedText = stringResource(R.string.join_request_denied)
+
+    // Save-photo dialog for a participant's custom photo; the
+    // default logo never reaches it (gated here and re-checked
+    // inside the dialog).
+    savePhotoUser?.let { user ->
+        SaveParticipantPhotoDialog(
+            username = user.username,
+            avatar = user.avatar,
+            avatarUrl = user.avatarUrl,
+            avatarKind = user.avatarKind,
+            onDismiss = { savePhotoUser = null },
+        )
+    }
 
     // User action menu dialog
     if (selectedUserForMenu != null && selectedUsername != null) {
+        val managedUser = roomState?.users?.firstOrNull { it.userId == selectedUserForMenu }
         ListDialog(
             onDismiss = {
                 selectedUserForMenu = null
@@ -1063,6 +1107,53 @@ fun ListenTogetherDialog(
             }
 
             item { Spacer(modifier = Modifier.height(12.dp)) }
+
+            // Save photo: only for a custom photo. A participant on
+            // the default Pagaska logo gets no save action here.
+            if (
+                managedUser != null &&
+                RoomAvatar.isCustomParticipantPhoto(
+                    managedUser.avatar,
+                    managedUser.avatarUrl,
+                    managedUser.avatarKind,
+                )
+            ) {
+                item {
+                    Surface(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clickable {
+                                    savePhotoUser = managedUser
+                                    selectedUserForMenu = null
+                                    selectedUsername = null
+                                },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(16.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.download),
+                                contentDescription = null,
+                                tint = neoPrimaryTextColor(),
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text(
+                                text = stringResource(R.string.listen_together_save_photo),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+
+                item { Spacer(modifier = Modifier.height(8.dp)) }
+            }
 
             // Kick button
             item {
@@ -1211,10 +1302,10 @@ fun ListenTogetherDialog(
         return
     }
 
-    // Sync usernameInput when savedUsername changes
-    LaunchedEffect(savedUsername) {
-        if (usernameInput.isBlank() && savedUsername.isNotBlank()) {
-            usernameInput = savedUsername
+    LaunchedEffect(Unit) {
+        participantName = withContext(Dispatchers.IO) { LocalProfile.participantName(context) }
+        if (usernameInput.isBlank()) {
+            usernameInput = participantName
         }
     }
 
@@ -1223,13 +1314,18 @@ fun ListenTogetherDialog(
         listenTogetherManager.events.collect { event ->
             when (event) {
                 is ListenTogetherEvent.JoinRejected -> {
-                    val reason = event.reason
-                    joinErrorMessage =
-                        when {
-                            reason.isNullOrBlank() -> joinRequestDeniedText
-                            reason.contains("invalid", ignoreCase = true) == true -> invalidRoomCodeText
-                            else -> "$joinRequestDeniedText: $reason"
-                        }
+                    joinErrorMessage = event.reason.ifBlank { joinRequestDeniedText }
+                    isJoiningRoom = false
+                    isCreatingRoom = false
+                }
+
+                is ListenTogetherEvent.JoinPending -> {
+                    isJoiningRoom = true
+                    joinErrorMessage = null
+                }
+
+                is ListenTogetherEvent.ConnectionError -> {
+                    joinErrorMessage = event.error
                     isJoiningRoom = false
                     isCreatingRoom = false
                 }
@@ -1448,10 +1544,22 @@ fun ListenTogetherDialog(
                             }
                             if (isHost) {
                                 Spacer(modifier = Modifier.height(12.dp))
+                                // Same Pagaska invite link as the Listen
+                                // Together screen: current participant
+                                // name (label only) + room code.
+                                val inviteName =
+                                    room.users.firstOrNull { it.userId == userId }?.username
+                                        ?: participantName
                                 val inviteLink =
-                                    remember(room.roomCode) {
-                                        "https://metrolist.cc/listen?code=${room.roomCode}"
+                                    remember(room.roomCode, inviteName) {
+                                        val name = inviteName.ifBlank { "Pagaska" }
+                                        "https://music.pagaska.my.id/listen/${Uri.encode(name)}/${room.roomCode}"
                                     }
+                                val shareRoomText =
+                                    stringResource(
+                                        R.string.listen_together_share_room_text,
+                                        inviteLink,
+                                    )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
@@ -1498,6 +1606,35 @@ fun ListenTogetherDialog(
                                         Text(stringResource(R.string.copy_code))
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                FilledTonalButton(
+                                    onClick = {
+                                        val sendIntent =
+                                            Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, shareRoomText)
+                                            }
+                                        context.startActivity(
+                                            Intent.createChooser(
+                                                sendIntent,
+                                                context.getString(
+                                                    R.string.listen_together_share_room,
+                                                ),
+                                            ),
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.share),
+                                        contentDescription =
+                                            stringResource(R.string.listen_together_share_room),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(stringResource(R.string.listen_together_share_room))
+                                }
                             }
                         }
                     }
@@ -1536,10 +1673,31 @@ fun ListenTogetherDialog(
                                         Modifier
                                             .width(72.dp)
                                             .clickable(
-                                                enabled = isHost && user.userId != userId,
+                                                // Manage (host, other user)
+                                                // or save a custom photo.
+                                                // The default logo alone
+                                                // never makes a participant
+                                                // tappable for saving.
+                                                enabled =
+                                                    (isHost && user.userId != userId) ||
+                                                        RoomAvatar.isCustomParticipantPhoto(
+                                                            user.avatar,
+                                                            user.avatarUrl,
+                                                            user.avatarKind,
+                                                        ),
                                                 onClick = {
-                                                    selectedUserForMenu = user.userId
-                                                    selectedUsername = user.username
+                                                    if (isHost && user.userId != userId) {
+                                                        selectedUserForMenu = user.userId
+                                                        selectedUsername = user.username
+                                                    } else if (
+                                                        RoomAvatar.isCustomParticipantPhoto(
+                                                            user.avatar,
+                                                            user.avatarUrl,
+                                                            user.avatarKind,
+                                                        )
+                                                    ) {
+                                                        savePhotoUser = user
+                                                    }
                                                 },
                                             ),
                                 ) {
@@ -1547,37 +1705,14 @@ fun ListenTogetherDialog(
                                     Box(
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Surface(
-                                            modifier = Modifier.size(52.dp),
-                                            shape = RoundedCornerShape(50),
-                                            color =
-                                                if (user.isHost) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else if (user.userId == userId) {
-                                                    MaterialTheme.colorScheme.secondary
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceVariant
-                                                },
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier.fillMaxSize(),
-                                            ) {
-                                                Text(
-                                                    text = user.username.take(1).uppercase(),
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color =
-                                                        if (user.isHost) {
-                                                            MaterialTheme.colorScheme.onPrimary
-                                                        } else if (user.userId == userId) {
-                                                            MaterialTheme.colorScheme.onSecondary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                                        },
-                                                )
-                                            }
-                                        }
+                                        ParticipantAvatar(
+                                            username = user.username,
+                                            avatar = user.avatar,
+                                            size = 52.dp,
+                                            isCurrentUser = user.userId == userId,
+                                            avatarUrl = user.avatarUrl,
+                                            avatarKind = user.avatarKind,
+                                        )
 
                                         // Host/You badge
                                         if (user.isHost || user.userId == userId) {
@@ -1681,23 +1816,13 @@ fun ListenTogetherDialog(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Surface(
-                                        modifier = Modifier.size(36.dp),
-                                        shape = RoundedCornerShape(50),
-                                        color = MaterialTheme.colorScheme.secondary,
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.fillMaxSize(),
-                                        ) {
-                                            Text(
-                                                text = request.username.take(1).uppercase(),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSecondary,
-                                            )
-                                        }
-                                    }
+                                    ParticipantAvatar(
+                                        username = request.username,
+                                        avatar = request.avatar,
+                                        size = 36.dp,
+                                        avatarUrl = request.avatarUrl,
+                                        avatarKind = request.avatarKind,
+                                    )
                                     Text(
                                         text = request.username,
                                         style = MaterialTheme.typography.bodyLarge,
@@ -1830,7 +1955,7 @@ fun ListenTogetherDialog(
                                 .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        TextButton(
+                        PagaskaTextButton(
                             onClick = onDismiss,
                             modifier = Modifier.weight(1f),
                         ) {
@@ -1886,7 +2011,7 @@ fun ListenTogetherDialog(
 
                         OutlinedTextField(
                             value = usernameInput,
-                            onValueChange = { usernameInput = it },
+                            onValueChange = { usernameInput = it.take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH) },
                             label = { Text(stringResource(R.string.username)) },
                             placeholder = { Text(stringResource(R.string.enter_username)) },
                             leadingIcon = {
@@ -2023,22 +2148,25 @@ fun ListenTogetherDialog(
                         // Create Room button (left side)
                         Button(
                             onClick = {
-                                val username = usernameInput.takeIf { it.isNotBlank() } ?: savedUsername
-                                val finalUsername = username.trim()
+                                if (!hasPrivacyConsent) {
+                                    showPrivacyConsent = true
+                                } else {
+                                val username = usernameInput.takeIf { it.isNotBlank() } ?: participantName
+                                val finalUsername = username.trim().take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH)
                                 if (finalUsername.isNotBlank()) {
                                     savedUsername = finalUsername
                                     Toast.makeText(context, R.string.creating_room, Toast.LENGTH_SHORT).show()
                                     isCreatingRoom = true
                                     isJoiningRoom = false
                                     joinErrorMessage = null
-                                    listenTogetherManager.connect()
                                     listenTogetherManager.createRoom(finalUsername)
                                 } else {
                                     Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
                                 }
+                                }
                             },
                             modifier = Modifier.weight(1f),
-                            enabled = (usernameInput.trim().isNotBlank() || savedUsername.isNotBlank()),
+                            enabled = (usernameInput.trim().isNotBlank() || participantName.isNotBlank()),
                             colors =
                                 ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
@@ -2057,6 +2185,9 @@ fun ListenTogetherDialog(
                         if (roomCodeInput.length == 8) {
                             Button(
                                 onClick = {
+                                    if (!hasPrivacyConsent) {
+                                        showPrivacyConsent = true
+                                    } else {
                                     val username = usernameInput.takeIf { it.isNotBlank() } ?: savedUsername
                                     val finalUsername = username.trim()
                                     if (finalUsername.isNotBlank()) {
@@ -2075,9 +2206,10 @@ fun ListenTogetherDialog(
                                     } else {
                                         Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
                                     }
+                                    }
                                 },
                                 modifier = Modifier.weight(1f),
-                                enabled = (usernameInput.trim().isNotBlank() || savedUsername.isNotBlank()),
+                                enabled = (usernameInput.trim().isNotBlank() || participantName.isNotBlank()),
                                 colors =
                                     ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.secondary,
@@ -2094,7 +2226,7 @@ fun ListenTogetherDialog(
                         }
                     }
 
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = onDismiss,
                         modifier = Modifier.fillMaxWidth(),
                     ) {

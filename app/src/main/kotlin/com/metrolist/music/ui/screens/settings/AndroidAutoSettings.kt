@@ -52,6 +52,7 @@ import com.metrolist.music.constants.MediaSessionConstants
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.PreferenceEntry
 import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
@@ -272,7 +273,7 @@ fun AndroidAutoSettings(
                     }
                 },
                 confirmButton = {
-                    androidx.compose.material3.TextButton(
+                    PagaskaTextButton(
                         onClick = { showTargetPlaylistDialog = false }
                     ) {
                         Text(stringResource(android.R.string.cancel))

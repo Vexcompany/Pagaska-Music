@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.metrolist.music.MainActivity
 import com.metrolist.music.R
+import com.metrolist.music.utils.PagaskaNotificationSound
 import com.metrolist.shazamkit.models.RecognitionResult
 import com.metrolist.shazamkit.models.RecognitionStatus
 import kotlinx.coroutines.CoroutineScope
@@ -235,12 +236,12 @@ class RecognitionForegroundService : Service() {
         actionIntent: PendingIntent?,
         actionTitle: String?,
     ) =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder(this, if (isTerminal) RESULT_CHANNEL_ID else CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_widget_mic)
             .setContentTitle(title)
             .setContentText(contentText)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setOnlyAlertOnce(true)
+            .setPriority(if (isTerminal) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(!isTerminal)
             .setOngoing(!isTerminal)
             .setAutoCancel(isTerminal)
             .setContentIntent(contentIntent)
@@ -350,7 +351,21 @@ class RecognitionForegroundService : Service() {
                 setShowBadge(false)
             }
 
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager.createNotificationChannel(channel)
+
+        // The result is an alert and carries the signature sound; the ongoing
+        // listening notification above stays silent on its low channel.
+        val resultChannel =
+            NotificationChannel(
+                RESULT_CHANNEL_ID,
+                getString(R.string.recognition_result_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = getString(R.string.recognition_result_channel_desc)
+                PagaskaNotificationSound.applyTo(this, this@RecognitionForegroundService)
+            }
+        notificationManager.createNotificationChannel(resultChannel)
     }
 
     companion object {
@@ -359,6 +374,7 @@ class RecognitionForegroundService : Service() {
         const val EXTRA_RECOGNITION_ARTIST = "recognition_artist"
 
         private const val CHANNEL_ID = "recognition_channel"
+        private const val RESULT_CHANNEL_ID = "recognition_result_v1"
         private const val NOTIFICATION_ID = 9100
         private const val RESULT_PENDING_INTENT_REQUEST_CODE = 9101
         private const val TAG = "RecognitionFgService"

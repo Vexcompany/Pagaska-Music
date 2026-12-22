@@ -16,7 +16,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +49,7 @@ import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.Material3MenuGroup
 import com.metrolist.music.ui.component.Material3MenuItemData
+import com.metrolist.music.ui.component.PagaskaTextButton
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
@@ -184,7 +184,7 @@ fun YouTubeSelectionSongMenu(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                     },
@@ -192,7 +192,7 @@ fun YouTubeSelectionSongMenu(
                     Text(text = stringResource(android.R.string.cancel))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                         songSelection.forEach { song ->

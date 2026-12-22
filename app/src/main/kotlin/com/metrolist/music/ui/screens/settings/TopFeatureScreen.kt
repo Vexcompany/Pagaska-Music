@@ -147,6 +147,13 @@ fun TopFeatureScreen(
             opensBridge = true,
         ),
         TopFeature(
+            icon = R.drawable.library_music,
+            title = R.string.dokter_taksaka,
+            description = R.string.top_feature_dokter_taksaka_desc,
+            accent = NeoBrutalismPalette.Pink,
+            route = "dokter_taksaka",
+        ),
+        TopFeature(
             icon = R.drawable.lock,
             title = R.string.top_feature_lockscreen_lyrics,
             description = R.string.top_feature_lockscreen_lyrics_desc,
@@ -173,6 +180,27 @@ fun TopFeatureScreen(
             description = R.string.top_feature_wrapped_desc,
             accent = NeoBrutalismPalette.Pink,
             route = "wrapped",
+        ),
+        TopFeature(
+            icon = R.drawable.history,
+            title = R.string.recap_title,
+            description = R.string.top_feature_recap_desc,
+            accent = NeoBrutalismPalette.Lime,
+            route = "recap",
+        ),
+        TopFeature(
+            icon = R.drawable.replay,
+            title = R.string.memory_title,
+            description = R.string.top_feature_memory_desc,
+            accent = NeoBrutalismPalette.Pink,
+            route = "memory",
+        ),
+        TopFeature(
+            icon = R.drawable.person,
+            title = R.string.profile_title,
+            description = R.string.top_feature_profile_desc,
+            accent = NeoBrutalismPalette.Yellow,
+            route = "profile",
         ),
         TopFeature(
             icon = R.drawable.stats,

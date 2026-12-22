@@ -28,6 +28,8 @@ fun CustomThumbnailMenu(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
+    onCamera: (() -> Unit)? = null,
+    showRemove: Boolean = true,
 ) {
     LazyColumn(
         contentPadding = PaddingValues(
@@ -54,7 +56,26 @@ fun CustomThumbnailMenu(
                 }
             )
         }
-        item {
+        if (onCamera != null) {
+            item {
+                ListItem(
+                    headlineContent = {
+                        Text(text = stringResource(R.string.playlist_cover_take_photo))
+                    },
+                    leadingContent = {
+                        Icon(
+                            painter = painterResource(R.drawable.insert_photo),
+                            contentDescription = null,
+                        )
+                    },
+                    modifier = Modifier.clickable {
+                        onCamera()
+                        onDismiss()
+                    }
+                )
+            }
+        }
+        if (showRemove) item {
             ListItem(
                 headlineContent = { 
                     Text(text = stringResource(R.string.remove_custom_image)) 

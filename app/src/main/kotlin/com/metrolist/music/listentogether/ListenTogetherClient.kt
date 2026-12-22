@@ -32,7 +32,9 @@ import com.metrolist.music.constants.ListenTogetherServerUrlKey
 import com.metrolist.music.constants.ListenTogetherSessionTimestampKey
 import com.metrolist.music.constants.ListenTogetherSessionTokenKey
 import com.metrolist.music.constants.ListenTogetherUserIdKey
+import com.metrolist.music.profile.LocalProfile
 import com.metrolist.music.utils.NetworkConnectivityObserver
+import com.metrolist.music.utils.PagaskaNotificationSound
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.get
 import com.metrolist.music.utils.safeDataStoreEdit
@@ -48,16 +50,26 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import timber.log.Timber
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -156,6 +168,25 @@ sealed class ListenTogetherEvent {
         val reason: String,
     ) : ListenTogetherEvent()
 
+    /** Guest socket is open and the host has been asked; not in the room yet. */
+    data class JoinPending(
+        val userId: String,
+    ) : ListenTogetherEvent()
+
+    data class SuggestionApproved(
+        val suggestionId: String,
+        val trackTitle: String,
+    ) : ListenTogetherEvent()
+
+    data class SuggestionRejected(
+        val suggestionId: String,
+        val reason: String?,
+    ) : ListenTogetherEvent()
+
+    data class AutoApprovalChanged(
+        val enabled: Boolean,
+    ) : ListenTogetherEvent()
+
     data class UserJoined(
         val userId: String,
         val username: String,
@@ -236,10 +267,11 @@ class ListenTogetherClient
             private const val INITIAL_PING_INTERVAL_MS = 250L
             private const val MAX_LOG_ENTRIES = 500
             private const val SESSION_GRACE_PERIOD_MS = 10 * 60 * 1000L // 10 minutes
+            private const val MAX_QUEUE_TRACKS = 200 // server queue cap
             private const val BACKGROUND_DISCONNECT_DELAY_MS = 30 * 60 * 1000L // 30 minutes
 
             // Notification constants
-            private const val NOTIFICATION_CHANNEL_ID = "listen_together_channel"
+            private const val NOTIFICATION_CHANNEL_ID = "listen_together_channel_v2"
             const val ACTION_APPROVE_JOIN = "com.metrolist.music.LISTEN_TOGETHER_APPROVE_JOIN"
             const val ACTION_REJECT_JOIN = "com.metrolist.music.LISTEN_TOGETHER_REJECT_JOIN"
             const val ACTION_APPROVE_SUGGESTION = "com.metrolist.music.LISTEN_TOGETHER_APPROVE_SUGGESTION"
@@ -306,8 +338,7 @@ class ListenTogetherClient
 
         /**
          * Incremented when the user explicitly starts create/join so a late-finishing
-         * [loadPersistedSession] cannot restore disk state over that intent (would make
-         * [onOpen] choose RECONNECT instead of [executePendingAction]).
+         * [loadPersistedSession] cannot restore a saved session over that intent.
          */
         private val sessionApplyGeneration = AtomicInteger(0)
 
@@ -325,6 +356,7 @@ class ListenTogetherClient
                 loadPersistedSession()
                 observeNetworkChanges()
             }
+            observeAutoApprovalPreference()
         }
 
         private fun emitEvent(event: ListenTogetherEvent) {
@@ -429,6 +461,17 @@ class ListenTogetherClient
          */
         private fun loadPersistedSession() {
             val generationAtLoadStart = sessionApplyGeneration.get()
+            // A session saved against the old server cannot be resumed
+            // on the Pagaska server: its room and token do not exist
+            // there. Drop it instead of failing a reconnect on launch.
+            val storedServerUrl = context.dataStore.get(ListenTogetherServerUrlKey, DEFAULT_SERVER_URL)
+            if (ListenTogetherServers.isLegacyServerUrl(storedServerUrl)) {
+                log(LogLevel.INFO, "Dropping session from the old Listen Together server")
+                clearPersistedSession()
+                loadBlockedUsernames()
+                migrateServerUrl()
+                return
+            }
             try {
                 val token = context.dataStore.get(ListenTogetherSessionTokenKey, "")
                 val roomCode = context.dataStore.get(ListenTogetherRoomCodeKey, "")
@@ -511,7 +554,7 @@ class ListenTogetherClient
         private fun migrateServerUrl() {
             try {
                 val configuredUrl = context.dataStore.get(ListenTogetherServerUrlKey, DEFAULT_SERVER_URL)
-                val normalizedUrl = normalizeServerUrl(configuredUrl)
+                val normalizedUrl = ListenTogetherServers.normalizeServerUrl(configuredUrl)
 
                 if (normalizedUrl != configuredUrl) {
                     log(LogLevel.INFO, "Migrating server URL", "Old: $configuredUrl -> New: $normalizedUrl")
@@ -566,13 +609,38 @@ class ListenTogetherClient
             }
         }
 
-        // Message codec - uses Protobuf with compression enabled
-        private val codec = MessageCodec(true)
+        // Message codec - JSON protocol v2 envelopes (see MessageCodec)
+        private val codec = MessageCodec()
         private val serverClock = ServerClock(SystemClock::elapsedRealtime)
         private val pingSequence = AtomicLong(0L)
         private val lastPlaybackRevision = AtomicLong(0L)
 
         private var webSocket: WebSocket? = null
+
+        /**
+         * Bumped every time a socket is opened or deliberately closed,
+         * so callbacks from a stale socket (kicked, rejected, left,
+         * superseded by a new room) can never touch current state or
+         * trigger a reconnect.
+         */
+        private val socketGeneration = AtomicInteger(0)
+        private val healthCheckGeneration = AtomicInteger(0)
+
+        @Volatile
+        private var socketOpen = false
+
+        /** Guest has asked to join and is waiting for the host. */
+        @Volatile
+        private var awaitingJoinApproval = false
+
+        /**
+         * Track the host already answered buffer_wait for. The server
+         * includes the host in the waiting list but the manager only
+         * signals buffer-ready for guests, so the client answers for
+         * the host itself — once per track, because answering again
+         * would make the server rebroadcast buffer_wait in a loop.
+         */
+        private var hostBufferReadyTrackId: String? = null
         private var pingJob: Job? = null
         private var reconnectAttempts = 0
         private var backgroundDisconnectJob: Job? = null
@@ -621,19 +689,53 @@ class ListenTogetherClient
                 .pingInterval(60, TimeUnit.SECONDS) // Match server ping interval
                 .build()
 
-        private fun normalizeServerUrl(url: String): String {
-            val trimmed = url.trim()
-            if (trimmed.isEmpty()) return DEFAULT_SERVER_URL
-            return if (trimmed.contains("metroserver.meowery.eu", ignoreCase = true)) {
-                DEFAULT_SERVER_URL
-            } else {
-                trimmed
-            }
-        }
-
         private fun getServerUrl(): String {
             val configuredUrl = context.dataStore.get(ListenTogetherServerUrlKey, DEFAULT_SERVER_URL)
-            return normalizeServerUrl(configuredUrl)
+            return ListenTogetherServers.normalizeServerUrl(configuredUrl)
+        }
+
+        /** Collapses whitespace and caps at the server's 24-char username limit. */
+        private fun sanitizeUsername(raw: String): String =
+            raw.replace(Regex("\\s+"), " ").trim().take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH).trim()
+
+        /**
+         * Percent-encodes a guest name for the X-Username header.
+         * HTTP headers cannot carry raw non-ASCII safely, so the name
+         * goes as UTF-8 bytes with every byte outside printable ASCII
+         * (0x20-0x7E) written as %XX (uppercase hex). A literal "%"
+         * is always %25 so it can never be mistaken for an escape.
+         * Printable ASCII, including spaces and "#", stays as-is, so
+         * plain names and the RYVN#xxxx default reach the server
+         * byte-identical to before this encoding existed. The server
+         * decodes with decodeGuestUsernameHeader (room.js); the host
+         * path needs none of this because its name rides in JSON.
+         */
+        private fun encodeGuestUsernameHeader(username: String): String {
+            val hex = "0123456789ABCDEF"
+            val out = StringBuilder(username.length)
+            for (byte in username.toByteArray(Charsets.UTF_8)) {
+                val value = byte.toInt() and 0xFF
+                if (value in 0x20..0x7E && value != '%'.code) {
+                    out.append(value.toChar())
+                } else {
+                    out.append('%')
+                    out.append(hex[value shr 4])
+                    out.append(hex[value and 0x0F])
+                }
+            }
+            return out.toString()
+        }
+
+        /**
+         * The name shown in the room. The local profile name wins when
+         * one is set; otherwise a name typed for this room is used, and
+         * when that is blank too the stable RYVN#xxxx default from the
+         * profile. Always within the server's username limit.
+         */
+        private fun resolveParticipantName(requested: String): String {
+            LocalProfile.nameOrNull(context)?.let { return sanitizeUsername(it) }
+            sanitizeUsername(requested).takeIf { it.isNotEmpty() }?.let { return it }
+            return LocalProfile.participantName(context)
         }
 
         /**
@@ -670,58 +772,317 @@ class ListenTogetherClient
         }
 
         /**
-         * Connect to the Listen Together server
+         * Connect to the Listen Together server.
+         *
+         * The JSON v2 server has no idle socket: a WebSocket only
+         * exists inside a room. So connecting means, in order of what
+         * is pending: finish creating a room, (re)join as a guest,
+         * resume a saved session with its token, or — when there is
+         * no room at all — just check the server is reachable so the
+         * status card can say so honestly.
          */
         fun connect() {
-            if (_connectionState.value == ConnectionState.CONNECTED ||
-                _connectionState.value == ConnectionState.CONNECTING
-            ) {
+            // No server contact at all (not even the health check
+            // or a session resume) before Privacy & Policy consent
+            // for the current policy version.
+            if (!socketOpen && !LocalProfile.hasPrivacyConsent(context)) {
+                log(LogLevel.WARNING, "Connect blocked: no privacy consent")
+                _connectionState.value = ConnectionState.ERROR
+                emitEvent(
+                    ListenTogetherEvent.ConnectionError(
+                        context.getString(R.string.privacy_consent_required),
+                    ),
+                )
+                return
+            }
+            if (socketOpen || _connectionState.value == ConnectionState.CONNECTING) {
                 log(LogLevel.WARNING, "Already connected or connecting")
                 return
             }
-
-            _connectionState.value = ConnectionState.CONNECTING
             serverClock.reset()
             evaluateBackgroundDisconnectPolicy("connect")
-            log(LogLevel.INFO, "Connecting to server", getServerUrl())
 
-            val request =
+            val action = pendingAction
+            val token = sessionToken
+            val roomCode = storedRoomCode
+            when {
+                action is PendingAction.CreateRoom && token == null -> startCreateRoom(action.username)
+                action is PendingAction.JoinRoom -> openGuestSocket(action.roomCode, action.username)
+                token != null && roomCode != null -> openSessionSocket(roomCode, token)
+                action is PendingAction.CreateRoom -> startCreateRoom(action.username)
+                else -> checkServerReachable()
+            }
+        }
+
+        /** No room pending: GET /health so CONNECTED means "server reachable". */
+        private fun checkServerReachable() {
+            val generation = healthCheckGeneration.incrementAndGet()
+            _connectionState.value = ConnectionState.CONNECTING
+            val baseUrl = getServerUrl()
+            log(LogLevel.INFO, "Checking Listen Together server", baseUrl)
+            scope.launch {
+                val reachable =
+                    runCatching {
+                        val request =
+                            Request
+                                .Builder()
+                                .url("$baseUrl/health")
+                                .header("User-Agent", context.packageName)
+                                .build()
+                        client.newCall(request).execute().use { it.isSuccessful }
+                    }.getOrElse { e ->
+                        log(LogLevel.WARNING, "Server check failed", e.message)
+                        false
+                    }
+                if (generation != healthCheckGeneration.get()) return@launch
+                if (reachable) {
+                    _connectionState.value = ConnectionState.CONNECTED
+                    log(LogLevel.INFO, "Listen Together server reachable", baseUrl)
+                } else {
+                    _connectionState.value = ConnectionState.ERROR
+                    emitEvent(
+                        ListenTogetherEvent.ConnectionError(
+                            context.getString(R.string.listen_together_server_unreachable),
+                        ),
+                    )
+                }
+                evaluateBackgroundDisconnectPolicy("health_check")
+            }
+        }
+
+        /**
+         * Host step one: sync the server profile best-effort (see
+         * ServerProfile; a network failure never blocks the room
+         * and falls back to the legacy data-URL avatar, while a
+         * photo the server rejected sends only the logo marker),
+         * then POST /rooms {username, avatar?, user_id} creates the
+         * room and returns its code plus the host session token.
+         * The anonymous user_id lets the server attach the stored
+         * profile; the avatar field is omitted when that profile
+         * already covers this phone. Step two is opening the room
+         * socket with that token; the server's `reconnected`
+         * message then confirms membership and is reported to the
+         * UI as RoomCreated (see handleMessage).
+         */
+        private fun startCreateRoom(username: String) {
+            _connectionState.value = ConnectionState.CONNECTING
+            evaluateBackgroundDisconnectPolicy("create_room")
+            val baseUrl = getServerUrl()
+            log(LogLevel.INFO, "Creating room", baseUrl)
+            scope.launch {
+                // Consent is checked again here (createRoom gates
+                // too): without it Listen Together stays off and
+                // nothing — no id, name, or photo — is sent.
+                if (!LocalProfile.hasPrivacyConsent(context)) {
+                    pendingAction = null
+                    _connectionState.value = ConnectionState.ERROR
+                    emitEvent(
+                        ListenTogetherEvent.ConnectionError(
+                            context.getString(R.string.privacy_consent_required),
+                        ),
+                    )
+                    return@launch
+                }
+                val syncOutcome = ServerProfile.sync(context, baseUrl, username)
+                log(LogLevel.DEBUG, "Server profile sync before create", syncOutcome.status.name)
+                // The user may have cancelled while syncing; do not
+                // create an orphan room behind their back.
+                if (pendingAction !is PendingAction.CreateRoom) return@launch
+                val persistentUserId = LocalProfile.userId(context)
+                val result =
+                    runCatching {
+                        fun postRoom(avatar: String?) =
+                            run {
+                                val body =
+                                    buildJsonObject {
+                                        put("username", username)
+                                        avatar?.let { put("avatar", it) }
+                                        if (persistentUserId.isNotEmpty()) {
+                                            put("user_id", persistentUserId)
+                                        }
+                                    }.toString()
+                                        .toRequestBody("application/json".toMediaType())
+                                val request =
+                                    Request
+                                        .Builder()
+                                        .url("$baseUrl/rooms")
+                                        .header("User-Agent", context.packageName)
+                                        .post(body)
+                                        .build()
+                                client.newCall(request).execute().use { response ->
+                                    val text = response.body?.string().orEmpty()
+                                    val parsed =
+                                        runCatching {
+                                            json.parseToJsonElement(text).jsonObject
+                                        }.getOrNull()
+                                    Triple(response.code, parsed, text)
+                                }
+                            }
+                        val first = postRoom(syncOutcome.roomAvatarField)
+                        val firstError =
+                            first.second?.get("error")?.jsonPrimitive?.contentOrNull
+                        if (first.first == 400 && firstError == "invalid_avatar") {
+                            // An avatar must never block creating the
+                            // room (an older server may not know the
+                            // default-logo marker yet): retry once
+                            // without the avatar.
+                            log(
+                                LogLevel.WARNING,
+                                "Server rejected room avatar, retrying without it",
+                            )
+                            postRoom(null)
+                        } else {
+                            first
+                        }
+                    }
+                // The user may have cancelled or started something else
+                // while the request was in flight.
+                if (pendingAction !is PendingAction.CreateRoom) return@launch
+                result
+                    .onSuccess { (code, parsed, _) ->
+                        val roomCode = parsed?.get("room_code")?.jsonPrimitive?.contentOrNull
+                        val userId = parsed?.get("user_id")?.jsonPrimitive?.contentOrNull
+                        val token = parsed?.get("session_token")?.jsonPrimitive?.contentOrNull
+                        if (code in 200..299 && roomCode != null && userId != null && token != null) {
+                            sessionToken = token
+                            storedRoomCode = roomCode
+                            _userId.value = userId
+                            wasHost = true
+                            sessionStartTime = System.currentTimeMillis()
+                            savePersistedSession()
+                            log(LogLevel.INFO, "Room created on server, opening socket", "Code: $roomCode")
+                            openSessionSocket(roomCode, token)
+                        } else {
+                            val errorCode = parsed?.get("error")?.jsonPrimitive?.contentOrNull
+                            log(LogLevel.ERROR, "Create room failed", "HTTP $code ${errorCode ?: ""}")
+                            pendingAction = null
+                            _connectionState.value = ConnectionState.ERROR
+                            emitEvent(
+                                ListenTogetherEvent.ConnectionError(
+                                    context.getString(R.string.listen_together_create_room_failed),
+                                ),
+                            )
+                        }
+                    }.onFailure { e ->
+                        log(LogLevel.ERROR, "Create room request failed", e.message)
+                        handleConnectionFailure(e)
+                    }
+            }
+        }
+
+        /** Opens the room socket with a saved/host session token. */
+        private fun openSessionSocket(
+            roomCode: String,
+            token: String,
+        ) {
+            openRoomSocket(roomCode) { builder ->
+                builder.header("Authorization", "Bearer $token")
+            }
+        }
+
+        /**
+         * Opens the room socket as a new guest asking to join.
+         * The server profile syncs best-effort first (network
+         * failure falls back to the legacy data-URL avatar; a
+         * rejected photo sends only the logo marker), then the
+         * socket carries `X-Username` plus `X-User-Id` (the
+         * anonymous persistent id) so the server can attach the
+         * stored profile to the join request.
+         */
+        private fun openGuestSocket(
+            roomCode: String,
+            username: String,
+        ) {
+            awaitingJoinApproval = true
+            _connectionState.value = ConnectionState.CONNECTING
+            evaluateBackgroundDisconnectPolicy("join_room")
+            scope.launch {
+                if (!LocalProfile.hasPrivacyConsent(context)) {
+                    awaitingJoinApproval = false
+                    pendingAction = null
+                    _connectionState.value = ConnectionState.ERROR
+                    emitEvent(
+                        ListenTogetherEvent.JoinRejected(
+                            context.getString(R.string.privacy_consent_required),
+                        ),
+                    )
+                    return@launch
+                }
+                val syncOutcome = ServerProfile.sync(context, getServerUrl(), username)
+                log(LogLevel.DEBUG, "Server profile sync before join", syncOutcome.status.name)
+                // Cancelled (or superseded) while syncing: do not
+                // open a socket the user no longer asked for.
+                val pending = pendingAction as? PendingAction.JoinRoom
+                if (pending == null || pending.roomCode != roomCode) return@launch
+                val persistentUserId = LocalProfile.userId(context)
+                openRoomSocket(roomCode, avatarOnOpen = syncOutcome.roomAvatarField) { builder ->
+                    builder.header("X-Username", encodeGuestUsernameHeader(username))
+                    if (persistentUserId.isNotEmpty()) {
+                        builder.header("X-User-Id", persistentUserId)
+                    }
+                }
+            }
+        }
+
+        private fun openRoomSocket(
+            roomCode: String,
+            avatarOnOpen: String? = null,
+            addAuthHeader: (Request.Builder) -> Unit,
+        ) {
+            val generation = socketGeneration.incrementAndGet()
+            healthCheckGeneration.incrementAndGet()
+            _connectionState.value = ConnectionState.CONNECTING
+            serverClock.reset()
+            evaluateBackgroundDisconnectPolicy("socket_connecting")
+            val url = ListenTogetherServers.roomWebSocketUrl(getServerUrl(), roomCode)
+            log(LogLevel.INFO, "Opening room socket", url)
+
+            val builder =
                 Request
                     .Builder()
-                    .url(getServerUrl())
+                    .url(url)
                     .header("User-Agent", context.packageName)
-                    .build()
+            addAuthHeader(builder)
 
             webSocket =
                 client.newWebSocket(
-                    request,
+                    builder.build(),
                     object : WebSocketListener() {
                         override fun onOpen(
                             webSocket: WebSocket,
                             response: Response,
                         ) {
-                            log(LogLevel.INFO, "Connected to server")
+                            if (generation != socketGeneration.get()) {
+                                webSocket.close(1000, null)
+                                return
+                            }
+                            log(LogLevel.INFO, "Room socket open", "Room: $roomCode")
+                            socketOpen = true
                             _connectionState.value = ConnectionState.CONNECTED
-                            reconnectAttempts = 0
+                            avatarOnOpen?.let { sendOwnAvatar(webSocket, it) }
                             startPingJob()
                             evaluateBackgroundDisconnectPolicy("socket_open")
+                            // Apart from the guest avatar above there
+                            // is nothing to send: the server pushes
+                            // reconnected / join_pending / join_approved
+                            // based on the auth header alone.
+                        }
 
-                            // Try to reconnect to previous session if we have a valid token
-                            if (sessionToken != null && storedRoomCode != null) {
-                                log(LogLevel.INFO, "Attempting to reconnect to previous session", "Room: $storedRoomCode")
-                                sendMessage(MessageTypes.RECONNECT, ReconnectPayload(sessionToken!!))
-                            } else {
-                                // Execute any pending action
-                                executePendingAction()
-                            }
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            if (generation != socketGeneration.get()) return
+                            handleMessage(text)
                         }
 
                         override fun onMessage(
                             webSocket: WebSocket,
                             bytes: okio.ByteString,
                         ) {
-                            // Handle binary protobuf messages
-                            handleMessage(bytes.toByteArray())
+                            // JSON v2 is text-only; a binary frame can
+                            // only come from a wrong-protocol server.
+                            log(LogLevel.WARNING, "Ignoring binary frame", "${bytes.size} bytes")
                         }
 
                         override fun onClosing(
@@ -738,8 +1099,9 @@ class ListenTogetherClient
                             code: Int,
                             reason: String,
                         ) {
+                            if (generation != socketGeneration.get()) return
                             log(LogLevel.INFO, "Connection closed", "Code: $code, Reason: $reason")
-                            handleDisconnect()
+                            handleSocketClosed(code, reason)
                         }
 
                         override fun onFailure(
@@ -747,59 +1109,88 @@ class ListenTogetherClient
                             t: Throwable,
                             response: Response?,
                         ) {
+                            if (generation != socketGeneration.get()) return
                             log(LogLevel.ERROR, "Connection failure", t.message)
-                            handleConnectionFailure(t)
+                            handleSocketFailure(t, response)
                         }
                     },
                 )
         }
 
-        private fun executePendingAction() {
-            val action = pendingAction ?: return
-            pendingAction = null
-            evaluateBackgroundDisconnectPolicy("pending_action_started")
-
-            when (action) {
-                is PendingAction.CreateRoom -> {
-                    log(LogLevel.INFO, "Executing pending create room", action.username)
-                    sendMessage(MessageTypes.CREATE_ROOM, CreateRoomPayload(action.username))
-                }
-
-                is PendingAction.JoinRoom -> {
-                    log(LogLevel.INFO, "Executing pending join room", "${action.roomCode} as ${action.username}")
-                    sendMessage(MessageTypes.JOIN_ROOM, JoinRoomPayload(action.roomCode.uppercase(), action.username))
-                }
+        /**
+         * Sends this phone's legacy avatar field to the room as
+         * `set_avatar` (guest fallback path; the host sends it in
+         * the POST /rooms body instead): a small copy of the
+         * custom profile photo when the profile sync failed, or
+         * the default-logo marker while there is no custom photo
+         * or the server rejected it — never the logo as an image,
+         * and never a rejected photo. When the server profile
+         * covers this guest, nothing is sent here at all. The
+         * socket is passed in directly so this cannot race the
+         * `webSocket` field assignment.
+         */
+        private fun sendOwnAvatar(
+            socket: WebSocket,
+            avatar: String,
+        ) {
+            scope.launch {
+                val sent =
+                    runCatching {
+                        socket.send(codec.encode(MessageTypes.SET_AVATAR, SetAvatarPayload(avatar)))
+                    }.getOrDefault(false)
+                log(
+                    if (sent) LogLevel.DEBUG else LogLevel.WARNING,
+                    if (sent) "Room avatar sent" else "Room avatar not sent",
+                )
             }
         }
 
         /**
-         * Disconnect from the server
+         * Closes the current socket on purpose. The generation bump
+         * makes every late callback from it a no-op, so a deliberate
+         * close can never trigger the reconnect machinery.
+         */
+        private fun closeSocket() {
+            socketGeneration.incrementAndGet()
+            healthCheckGeneration.incrementAndGet()
+            pingJob?.cancel()
+            pingJob = null
+            socketOpen = false
+            webSocket?.close(1000, "Client closing")
+            webSocket = null
+        }
+
+        /**
+         * Disconnect from the server. Inside a room this also leaves
+         * the room, so the other participants are not left staring at
+         * a disconnected ghost for the server's grace period.
          */
         fun disconnect() {
             log(LogLevel.INFO, "Disconnecting from server")
             backgroundDisconnectJob?.cancel()
             backgroundDisconnectJob = null
-            releaseWakeLock() // Release wake lock when disconnecting
-            pingJob?.cancel()
-            pingJob = null
+            releaseWakeLock()
+            if (_roomState.value != null) {
+                sendMessageNoPayload(MessageTypes.LEAVE_ROOM)
+            }
+            closeSocket()
             serverClock.reset()
             lastPlaybackRevision.set(0L)
-            webSocket?.close(1000, "User disconnected")
-            webSocket = null
             _connectionState.value = ConnectionState.DISCONNECTED
 
-            // Clear session and state on explicit disconnect
             sessionToken = null
             storedRoomCode = null
             storedUsername = null
             pendingAction = null
+            awaitingJoinApproval = false
+            hostBufferReadyTrackId = null
             _roomState.value = null
             _role.value = RoomRole.NONE
             _userId.value = null
             _pendingJoinRequests.value = emptyList()
+            _pendingSuggestions.value = emptyList()
             _bufferingUsers.value = emptyList()
 
-            // Clear from persistent storage
             clearPersistedSession()
             reconnectAttempts = 0
 
@@ -895,7 +1286,12 @@ class ListenTogetherClient
                             NotificationManager.IMPORTANCE_HIGH,
                         )
                     channel.description = context.getString(R.string.listen_together_notification_channel_desc)
+                    PagaskaNotificationSound.applyTo(channel, context)
                     nm?.createNotificationChannel(channel)
+                    // The shipped v1 channel cannot change its sound; remove it
+                    // so settings show one Listen Together channel, with the
+                    // signature sound.
+                    nm?.deleteNotificationChannel("listen_together_channel")
                 }
             } catch (e: Exception) {
                 log(LogLevel.WARNING, "Failed to create notification channel", e.message)
@@ -1008,32 +1404,119 @@ class ListenTogetherClient
             }
         }
 
-        private fun handleDisconnect() {
+        /**
+         * The socket closed without us asking. Close code 4003 is the
+         * server ending this membership (kicked, join rejected, join
+         * request timed out) — those arrive as a message first and are
+         * handled there, so reaching here with 4003 means that message
+         * was missed and reconnecting would only ask again. Anything
+         * else is treated as a dropped connection worth resuming.
+         */
+        private fun handleSocketClosed(
+            code: Int,
+            reason: String,
+        ) {
             pingJob?.cancel()
             pingJob = null
+            socketOpen = false
+            webSocket = null
             serverClock.reset()
-
-            // Don't clear room state - we might reconnect
-            // Only update connection state
-            _connectionState.value = ConnectionState.DISCONNECTED
             _pendingJoinRequests.value = emptyList()
             _bufferingUsers.value = emptyList()
 
-            // If we have a session, try to reconnect
-            if (sessionToken != null && _roomState.value != null) {
-                log(LogLevel.INFO, "Connection lost, will attempt to reconnect")
+            if (code == 4003) {
+                val wasAwaiting = awaitingJoinApproval
+                clearRoomSession()
+                _connectionState.value = ConnectionState.DISCONNECTED
+                if (wasAwaiting) {
+                    emitEvent(
+                        ListenTogetherEvent.JoinRejected(
+                            context.getString(R.string.listen_together_join_timed_out),
+                        ),
+                    )
+                } else {
+                    emitEvent(ListenTogetherEvent.Disconnected)
+                }
+                evaluateBackgroundDisconnectPolicy("socket_closed_terminal")
+                return
+            }
+
+            if (sessionToken != null || pendingAction != null || _roomState.value != null) {
+                log(LogLevel.INFO, "Connection lost, will attempt to reconnect", "Code: $code $reason")
                 handleConnectionFailure(Exception("Connection lost"))
             } else {
+                _connectionState.value = ConnectionState.DISCONNECTED
                 emitEvent(ListenTogetherEvent.Disconnected)
             }
             evaluateBackgroundDisconnectPolicy("socket_disconnected")
         }
 
+        /**
+         * The socket failed to open or died. An HTTP answer from the
+         * upgrade request is the server saying no for a reason that
+         * retrying cannot fix — 404 room not found, 401 session no
+         * longer known, 403 room full, 400 bad username — so those
+         * end the attempt with an honest message instead of looping.
+         * Everything else (no network, timeout, 5xx) goes through the
+         * reconnect backoff while there is a room to resume.
+         */
+        private fun handleSocketFailure(
+            t: Throwable,
+            response: Response?,
+        ) {
+            pingJob?.cancel()
+            pingJob = null
+            socketOpen = false
+            webSocket = null
+
+            val httpCode = response?.code
+            if (httpCode != null && httpCode in listOf(400, 401, 403, 404)) {
+                val wasJoining = pendingAction is PendingAction.JoinRoom
+                val message =
+                    context.getString(
+                        when (httpCode) {
+                            404 -> R.string.listen_together_room_not_found
+                            401 -> R.string.listen_together_session_expired
+                            403 -> R.string.listen_together_room_full
+                            else -> R.string.listen_together_invalid_username
+                        },
+                    )
+                log(LogLevel.ERROR, "Server refused the room socket", "HTTP $httpCode")
+                clearRoomSession()
+                _connectionState.value = ConnectionState.ERROR
+                if (wasJoining) {
+                    emitEvent(ListenTogetherEvent.JoinRejected(message))
+                } else {
+                    emitEvent(ListenTogetherEvent.ConnectionError(message))
+                }
+                evaluateBackgroundDisconnectPolicy("socket_refused")
+                return
+            }
+            handleConnectionFailure(t)
+        }
+
+        /** Drops every trace of the current room without touching the socket. */
+        private fun clearRoomSession() {
+            sessionToken = null
+            storedRoomCode = null
+            pendingAction = null
+            awaitingJoinApproval = false
+            hostBufferReadyTrackId = null
+            _roomState.value = null
+            _role.value = RoomRole.NONE
+            _pendingJoinRequests.value = emptyList()
+            _pendingSuggestions.value = emptyList()
+            _bufferingUsers.value = emptyList()
+            lastPlaybackRevision.set(0L)
+            releaseWakeLock()
+            clearPersistedSession()
+        }
+
         private fun handleConnectionFailure(t: Throwable) {
             pingJob?.cancel()
             pingJob = null
+            socketOpen = false
 
-            // Always try to reconnect if we have a session token or pending action
             val shouldReconnect = sessionToken != null || _roomState.value != null || pendingAction != null
 
             if (!isNetworkAvailable) {
@@ -1059,9 +1542,9 @@ class ListenTogetherClient
                 emitEvent(ListenTogetherEvent.Reconnecting(reconnectAttempts, MAX_RECONNECT_ATTEMPTS))
                 scope.launch {
                     delay(delayMs)
-
-                    // Check if we're still supposed to be reconnecting
-                    if (_connectionState.value == ConnectionState.RECONNECTING || _connectionState.value == ConnectionState.DISCONNECTED) {
+                    if (_connectionState.value == ConnectionState.RECONNECTING ||
+                        _connectionState.value == ConnectionState.DISCONNECTED
+                    ) {
                         log(LogLevel.INFO, "Reconnecting after backoff", "Delay was ${delaySeconds}s")
                         connect()
                     }
@@ -1069,9 +1552,7 @@ class ListenTogetherClient
                 evaluateBackgroundDisconnectPolicy("connection_failure_retrying")
             } else {
                 _connectionState.value = ConnectionState.ERROR
-
-                // If we had a session, notify user but keep session data for manual retry
-                if (sessionToken != null) {
+                if (sessionToken != null || pendingAction != null) {
                     log(
                         LogLevel.ERROR,
                         "Reconnection failed",
@@ -1079,34 +1560,30 @@ class ListenTogetherClient
                     )
                     emitEvent(
                         ListenTogetherEvent.ConnectionError(
-                            "Connection failed after $MAX_RECONNECT_ATTEMPTS attempts. ${t.message ?: "Unknown error"}",
+                            context.getString(R.string.listen_together_reconnect_failed),
                         ),
                     )
                 } else {
-                    // No session, so clear everything
-                    sessionToken = null
-                    storedRoomCode = null
-                    storedUsername = null
-                    _roomState.value = null
-                    _role.value = RoomRole.NONE
-                    clearPersistedSession()
-
+                    clearRoomSession()
                     emitEvent(ListenTogetherEvent.ConnectionError(t.message ?: "Unknown error"))
                 }
                 evaluateBackgroundDisconnectPolicy("connection_failure_exhausted")
             }
         }
 
-        private fun handleMessage(data: ByteArray) {
-            log(LogLevel.DEBUG, "Received message", "${data.size} bytes")
-
+        private fun handleMessage(text: String) {
             try {
-                // Decode message using Protobuf
-                val (msgType, payloadBytes) = codec.decode(data)
+                val (msgType, payloadBytes) = codec.decode(text)
+                log(LogLevel.DEBUG, "Received message", msgType)
 
                 when (msgType) {
                     MessageTypes.ROOM_CREATED -> {
+                        // Not sent by the JSON v2 server (room creation
+                        // is confirmed by `reconnected`); kept so the
+                        // event path stays identical if it ever is.
                         val payload = codec.decodePayload(msgType, payloadBytes) as? RoomCreatedPayload ?: return
+                        pendingAction = null
+                        reconnectAttempts = 0
                         _userId.value = payload.userId
                         _role.value = RoomRole.HOST
                         lastPlaybackRevision.set(0L)
@@ -1144,6 +1621,14 @@ class ListenTogetherClient
                         }
                     }
 
+                    MessageTypes.JOIN_PENDING -> {
+                        val payload = codec.decodePayload(msgType, payloadBytes) as? JoinPendingPayload ?: return
+                        _userId.value = payload.userId
+                        awaitingJoinApproval = true
+                        log(LogLevel.INFO, "Join request sent, waiting for host approval")
+                        emitEvent(ListenTogetherEvent.JoinPending(payload.userId))
+                    }
+
                     MessageTypes.JOIN_REQUEST -> {
                         val payload = codec.decodePayload(msgType, payloadBytes) as? JoinRequestPayload ?: return
 
@@ -1155,7 +1640,12 @@ class ListenTogetherClient
                             return
                         }
 
-                        _pendingJoinRequests.value += payload
+                        // Replace, never duplicate: a guest whose
+                        // socket dropped while waiting can ask again
+                        // under the same user id, and the newer
+                        // request carries the fresher avatar.
+                        _pendingJoinRequests.value =
+                            _pendingJoinRequests.value.filter { it.userId != payload.userId } + payload
                         log(LogLevel.INFO, "Join request received", "User: ${payload.username}")
 
                         // Check if auto-approval is enabled
@@ -1180,6 +1670,9 @@ class ListenTogetherClient
 
                     MessageTypes.JOIN_APPROVED -> {
                         val payload = codec.decodePayload(msgType, payloadBytes) as? JoinApprovedPayload ?: return
+                        pendingAction = null
+                        awaitingJoinApproval = false
+                        reconnectAttempts = 0
                         _userId.value = payload.userId
                         _role.value = RoomRole.GUEST
                         sessionToken = payload.sessionToken
@@ -1202,15 +1695,66 @@ class ListenTogetherClient
                     MessageTypes.JOIN_REJECTED -> {
                         val payload = codec.decodePayload(msgType, payloadBytes) as? JoinRejectedPayload ?: return
                         log(LogLevel.WARNING, "Join rejected", payload.reason)
-                        emitEvent(ListenTogetherEvent.JoinRejected(payload.reason))
+                        // The server closes the socket right after
+                        // this; close our side first so the close is
+                        // never mistaken for a dropped connection.
+                        clearRoomSession()
+                        closeSocket()
+                        _connectionState.value = ConnectionState.DISCONNECTED
+                        emitEvent(
+                            ListenTogetherEvent.JoinRejected(
+                                payload.reason.ifBlank {
+                                    context.getString(R.string.listen_together_join_rejected)
+                                },
+                            ),
+                        )
                     }
 
                     MessageTypes.USER_JOINED -> {
                         val payload = codec.decodePayload(msgType, payloadBytes) as? UserJoinedPayload ?: return
                         _roomState.value =
-                            _roomState.value?.copy(
-                                users = _roomState.value!!.users + UserInfo(payload.userId, payload.username, false),
-                            )
+                            _roomState.value?.let { state ->
+                                if (state.users.any { it.userId == payload.userId }) {
+                                    // Already listed (e.g. from the room
+                                    // state): refresh name/avatar instead
+                                    // of keeping the stale copy.
+                                    state.copy(
+                                        users =
+                                            state.users.map { user ->
+                                                if (user.userId == payload.userId) {
+                                                    user.copy(
+                                                        username = payload.username,
+                                                        isConnected = true,
+                                                        avatar = payload.avatar ?: user.avatar,
+                                                        persistentUserId =
+                                                            payload.persistentUserId
+                                                                ?: user.persistentUserId,
+                                                        avatarUrl =
+                                                            payload.avatarUrl ?: user.avatarUrl,
+                                                        avatarKind =
+                                                            payload.avatarKind ?: user.avatarKind,
+                                                    )
+                                                } else {
+                                                    user
+                                                }
+                                            },
+                                    )
+                                } else {
+                                    state.copy(
+                                        users =
+                                            state.users +
+                                                UserInfo(
+                                                    payload.userId,
+                                                    payload.username,
+                                                    false,
+                                                    avatar = payload.avatar,
+                                                    persistentUserId = payload.persistentUserId,
+                                                    avatarUrl = payload.avatarUrl,
+                                                    avatarKind = payload.avatarKind,
+                                                ),
+                                    )
+                                }
+                            }
                         _pendingJoinRequests.value = _pendingJoinRequests.value.filter { it.userId != payload.userId }
 
                         // Dismiss notification if it exists
@@ -1244,9 +1788,14 @@ class ListenTogetherClient
                             )
                         if (payload.newHostId == _userId.value) {
                             _role.value = RoomRole.HOST
+                            wasHost = true
+                            savePersistedSession()
+                            sendAutoApprovalIfHost()
                         } else if (_role.value == RoomRole.HOST) {
                             // Lost host role
                             _role.value = RoomRole.GUEST
+                            wasHost = false
+                            savePersistedSession()
                         }
                         log(LogLevel.INFO, "Host changed", "New host: ${payload.newHostName}")
                         emitEvent(ListenTogetherEvent.HostChanged(payload.newHostId, payload.newHostName))
@@ -1255,13 +1804,20 @@ class ListenTogetherClient
                     MessageTypes.KICKED -> {
                         val payload = codec.decodePayload(msgType, payloadBytes) as? KickedPayload ?: return
                         log(LogLevel.WARNING, "Kicked from room", payload.reason)
-                        releaseWakeLock() // Release wake lock when kicked
-                        sessionToken = null
-                        _roomState.value = null
-                        _role.value = RoomRole.NONE
-                        lastPlaybackRevision.set(0L)
+                        // Server closes with 4003 next; closing our
+                        // side first keeps that from looking like a
+                        // dropped connection worth reconnecting.
+                        clearRoomSession()
+                        closeSocket()
+                        _connectionState.value = ConnectionState.DISCONNECTED
                         evaluateBackgroundDisconnectPolicy("kicked")
-                        emitEvent(ListenTogetherEvent.Kicked(payload.reason))
+                        emitEvent(
+                            ListenTogetherEvent.Kicked(
+                                payload.reason.ifBlank {
+                                    context.getString(R.string.listen_together_kicked)
+                                },
+                            ),
+                        )
                     }
 
                     MessageTypes.SYNC_PLAYBACK -> {
@@ -1277,8 +1833,9 @@ class ListenTogetherClient
                             PlaybackActions.PLAY -> {
                                 _roomState.value =
                                     _roomState.value?.copy(
+                                        currentTrack = payload.trackInfo ?: _roomState.value!!.currentTrack,
                                         isPlaying = true,
-                                     position = payload.position ?: _roomState.value!!.position,
+                                        position = payload.position ?: _roomState.value!!.position,
                                         lastUpdate = payload.serverTime ?: _roomState.value!!.lastUpdate,
                                         revision = maxOf(_roomState.value!!.revision, payload.revision),
                                     )
@@ -1287,6 +1844,7 @@ class ListenTogetherClient
                             PlaybackActions.PAUSE -> {
                                 _roomState.value =
                                     _roomState.value?.copy(
+                                        currentTrack = payload.trackInfo ?: _roomState.value!!.currentTrack,
                                         isPlaying = false,
                                         position = payload.position ?: _roomState.value!!.position,
                                         lastUpdate = payload.serverTime ?: _roomState.value!!.lastUpdate,
@@ -1297,6 +1855,7 @@ class ListenTogetherClient
                             PlaybackActions.SEEK -> {
                                 _roomState.value =
                                     _roomState.value?.copy(
+                                        currentTrack = payload.trackInfo ?: _roomState.value!!.currentTrack,
                                         position = payload.position ?: _roomState.value!!.position,
                                         lastUpdate = payload.serverTime ?: _roomState.value!!.lastUpdate,
                                         revision = maxOf(_roomState.value!!.revision, payload.revision),
@@ -1304,11 +1863,16 @@ class ListenTogetherClient
                             }
 
                             PlaybackActions.CHANGE_TRACK -> {
+                                hostBufferReadyTrackId = null
                                 _roomState.value =
                                     _roomState.value?.copy(
                                         currentTrack = payload.trackInfo,
-                                        isPlaying = false,
-                                        position = 0,
+                                        // The host client asks the server
+                                        // to start paused and follows with
+                                        // PLAY when actually playing; trust
+                                        // the server's word either way.
+                                        isPlaying = payload.isPlaying ?: false,
+                                        position = payload.position ?: 0,
                                         lastUpdate = payload.serverTime ?: _roomState.value!!.lastUpdate,
                                         queue = if (payload.revision > 0L) payload.queue.orEmpty() else _roomState.value!!.queue,
                                         revision = maxOf(_roomState.value!!.revision, payload.revision),
@@ -1317,13 +1881,15 @@ class ListenTogetherClient
 
                             PlaybackActions.QUEUE_ADD -> {
                                 val ti = payload.trackInfo
-                                if (ti != null) {
+                                if (ti != null || payload.queue != null) {
                                     val currentQueue = _roomState.value?.queue ?: emptyList()
                                     _roomState.value =
                                         _roomState.value?.copy(
                                             queue =
                                                 if (payload.revision > 0L) {
                                                     payload.queue.orEmpty()
+                                                } else if (ti == null) {
+                                                    currentQueue
                                                 } else if (payload.insertNext == true) {
                                                     listOf(ti) + currentQueue
                                                 } else {
@@ -1375,11 +1941,20 @@ class ListenTogetherClient
                         val payload = codec.decodePayload(msgType, payloadBytes) as? BufferWaitPayload ?: return
                         _bufferingUsers.value = payload.waitingFor
                         log(LogLevel.DEBUG, "Waiting for buffering", "Users: ${payload.waitingFor.size}")
+                        // The server waits for everyone including the
+                        // host, but only guests signal buffer-ready
+                        // through the manager. Answer for the host
+                        // here, once per track (see hostBufferReadyTrackId).
+                        if (_role.value == RoomRole.HOST && hostBufferReadyTrackId != payload.trackId) {
+                            hostBufferReadyTrackId = payload.trackId
+                            sendBufferReady(payload.trackId)
+                        }
                         emitEvent(ListenTogetherEvent.BufferWait(payload.trackId, payload.waitingFor))
                     }
 
                     MessageTypes.BUFFER_COMPLETE -> {
                         val payload = codec.decodePayload(msgType, payloadBytes) as? BufferCompletePayload ?: return
+                        if (hostBufferReadyTrackId == payload.trackId) hostBufferReadyTrackId = null
                         _bufferingUsers.value = emptyList()
                         log(LogLevel.INFO, "All users buffered", "Track: ${payload.trackId}")
                         emitEvent(ListenTogetherEvent.BufferComplete(payload.trackId))
@@ -1400,6 +1975,7 @@ class ListenTogetherClient
                                 volume = payload.volume ?: _roomState.value!!.volume,
                                 queue = payload.queue ?: _roomState.value!!.queue,
                                 revision = maxOf(_roomState.value!!.revision, payload.revision),
+                                users = payload.users.ifEmpty { _roomState.value!!.users },
                             )
                         log(LogLevel.INFO, "Sync state received", "Playing: ${payload.isPlaying}, Position: ${payload.position}")
                         emitEvent(ListenTogetherEvent.SyncStateReceived(payload))
@@ -1446,7 +2022,7 @@ class ListenTogetherClient
                             NotificationManagerCompat.from(context).cancel(notifId)
                         }
 
-                        // For guests, optionally notify via events; UI can react if needed
+                        emitEvent(ListenTogetherEvent.SuggestionApproved(payload.suggestionId, payload.trackInfo.title))
                     }
 
                     MessageTypes.SUGGESTION_REJECTED -> {
@@ -1458,53 +2034,46 @@ class ListenTogetherClient
                             NotificationManagerCompat.from(context).cancel(notifId)
                         }
 
-                        // For guests, optionally notify via events
+                        emitEvent(ListenTogetherEvent.SuggestionRejected(payload.suggestionId, payload.reason))
+                    }
+
+                    MessageTypes.AUTO_APPROVAL_CHANGED -> {
+                        val payload = codec.decodePayload(msgType, payloadBytes) as? AutoApprovalChangedPayload ?: return
+                        log(LogLevel.INFO, "Auto-approval changed", "Enabled: ${payload.enabled}")
+                        emitEvent(ListenTogetherEvent.AutoApprovalChanged(payload.enabled))
                     }
 
                     MessageTypes.ERROR -> {
                         val payload = codec.decodePayload(msgType, payloadBytes) as? ErrorPayload ?: return
                         log(LogLevel.ERROR, "Server error", "${payload.code}: ${payload.message}")
 
-                        // Handle specific error cases
                         when (payload.code) {
-                            "session_not_found" -> {
-                                // Clear stale room state immediately - server no longer recognizes the session
-                                _roomState.value = null
-                                _role.value = RoomRole.NONE
-                                _pendingJoinRequests.value = emptyList()
-                                _bufferingUsers.value = emptyList()
-
-                                // Session expired on server, try to rejoin the room
-                                if (storedRoomCode != null && storedUsername != null && !wasHost) {
-                                    log(
-                                        LogLevel.WARNING,
-                                        "Session expired on server",
-                                        "Attempting automatic rejoin to room: $storedRoomCode",
-                                    )
-                                    // Try rejoining as a guest
-                                    scope.launch {
-                                        delay(500) // Small delay before rejoin attempt
-                                        joinRoom(storedRoomCode!!, storedUsername!!)
-                                    }
-                                } else if (storedRoomCode != null && storedUsername != null) {
-                                    // Host session expired - would need to create new room
-                                    log(
-                                        LogLevel.WARNING,
-                                        "Host session expired",
-                                        "Room: $storedRoomCode - manual intervention may be needed",
-                                    )
-                                    clearPersistedSession()
-                                    sessionToken = null
-                                } else {
-                                    clearPersistedSession()
-                                    sessionToken = null
-                                }
+                            // The JSON v2 server normally refuses a dead
+                            // session at the socket upgrade (HTTP 401,
+                            // handled in handleSocketFailure); if it
+                            // ever arrives as a message instead, the
+                            // session is just as gone. There is no
+                            // silent rejoin: the user rejoins with the
+                            // room code, so the host sees the request.
+                            "session_not_found", "not_member" -> {
+                                clearRoomSession()
+                                closeSocket()
+                                _connectionState.value = ConnectionState.ERROR
+                                emitEvent(
+                                    ListenTogetherEvent.ConnectionError(
+                                        context.getString(R.string.listen_together_session_expired),
+                                    ),
+                                )
                             }
 
-                            else -> {}
-                        }
+                            // Avatar problems never disturb the room:
+                            // the participant simply shows the default
+                            // logo or an initial.
+                            "invalid_avatar", "avatar_already_set" ->
+                                log(LogLevel.WARNING, "Room avatar not accepted", payload.code)
 
-                        emitEvent(ListenTogetherEvent.ServerError(payload.code, payload.message))
+                            else -> emitEvent(ListenTogetherEvent.ServerError(payload.code, payload.message))
+                        }
                     }
 
                     MessageTypes.PONG -> {
@@ -1516,34 +2085,107 @@ class ListenTogetherClient
                                     payload.serverReceiveTime,
                                     payload.serverSendTime,
                                 )
-                            if (firstSample && _role.value == RoomRole.GUEST) requestSync()
+                            if (firstSample && _role.value == RoomRole.GUEST && _roomState.value != null) requestSync()
                         }
                         log(LogLevel.DEBUG, "Pong received")
                     }
 
                     MessageTypes.RECONNECTED -> {
                         val payload = codec.decodePayload(msgType, payloadBytes) as? ReconnectedPayload ?: return
+                        val confirmingCreate = pendingAction is PendingAction.CreateRoom
+                        pendingAction = null
+                        awaitingJoinApproval = false
                         _userId.value = payload.userId
                         _role.value = if (payload.isHost) RoomRole.HOST else RoomRole.GUEST
                         _roomState.value = payload.state
+                        storedRoomCode = payload.roomCode
                         lastPlaybackRevision.set(payload.state.revision)
 
-                        // Update persisted session info
                         wasHost = payload.isHost
                         sessionStartTime = System.currentTimeMillis()
                         savePersistedSession()
                         evaluateBackgroundDisconnectPolicy("reconnected")
-
-                        // Reset reconnection attempts on successful reconnection
                         reconnectAttempts = 0
+                        acquireWakeLock()
+                        if (payload.isHost) sendAutoApprovalIfHost()
 
-                        acquireWakeLock() // Re-acquire wake lock after reconnection
-                        log(
-                            LogLevel.INFO,
-                            "Successfully reconnected to room",
-                            "Code: ${payload.roomCode}, isHost: ${payload.isHost}, attempt was $reconnectAttempts",
-                        )
-                        emitEvent(ListenTogetherEvent.Reconnected(payload.roomCode, payload.userId, payload.state, payload.isHost))
+                        if (confirmingCreate) {
+                            // First socket of a room this phone just
+                            // created: the server calls it a reconnect
+                            // (the host existed since POST /rooms), the
+                            // UI and manager expect RoomCreated.
+                            log(LogLevel.INFO, "Room created", "Code: ${payload.roomCode}")
+                            emitEvent(ListenTogetherEvent.RoomCreated(payload.roomCode, payload.userId))
+                            scope.launch(Dispatchers.Main) {
+                                Toast
+                                    .makeText(
+                                        context,
+                                        context.getString(R.string.listen_together_room_created, payload.roomCode),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                            }
+                        } else {
+                            log(
+                                LogLevel.INFO,
+                                "Successfully reconnected to room",
+                                "Code: ${payload.roomCode}, isHost: ${payload.isHost}",
+                            )
+                            emitEvent(
+                                ListenTogetherEvent.Reconnected(
+                                    payload.roomCode,
+                                    payload.userId,
+                                    payload.state,
+                                    payload.isHost,
+                                ),
+                            )
+                        }
+                    }
+
+                    MessageTypes.USER_AVATAR, MessageTypes.AVATAR_UPDATED -> {
+                        val payload = codec.decodePayload(msgType, payloadBytes) as? AvatarUpdatedPayload ?: return
+                        // An update carrying any avatar field replaces
+                        // all of them (switching to the logo clears
+                        // the photo URL, and vice versa); an empty
+                        // update keeps what is already shown.
+                        val hasAvatarFields =
+                            payload.avatar != null || payload.avatarUrl != null ||
+                                payload.avatarKind != null
+                        if (hasAvatarFields) {
+                            _roomState.value =
+                                _roomState.value?.copy(
+                                    users =
+                                        _roomState.value!!.users.map { user ->
+                                            if (user.userId == payload.userId) {
+                                                user.copy(
+                                                    avatar = payload.avatar,
+                                                    persistentUserId =
+                                                        payload.persistentUserId
+                                                            ?: user.persistentUserId,
+                                                    avatarUrl = payload.avatarUrl,
+                                                    avatarKind = payload.avatarKind,
+                                                )
+                                            } else {
+                                                user
+                                            }
+                                        },
+                                )
+                            _pendingJoinRequests.value =
+                                _pendingJoinRequests.value.map { request ->
+                                    if (request.userId == payload.userId) {
+                                        request.copy(
+                                            avatar = payload.avatar,
+                                            persistentUserId =
+                                                payload.persistentUserId
+                                                    ?: request.persistentUserId,
+                                            avatarUrl = payload.avatarUrl,
+                                            avatarKind = payload.avatarKind,
+                                        )
+                                    } else {
+                                        request
+                                    }
+                                }
+                        }
+                        log(LogLevel.DEBUG, "Room avatar updated", payload.userId)
                     }
 
                     MessageTypes.USER_RECONNECTED -> {
@@ -1583,114 +2225,189 @@ class ListenTogetherClient
             }
         }
 
-        private inline fun <reified T> sendMessage(
+        private fun sendMessage(
             type: String,
-            payload: T?,
-        ) {
-            try {
-                val data = codec.encode(type, payload)
-                log(LogLevel.DEBUG, "Sending message", "$type (protobuf)")
-
-                val success = webSocket?.send(okio.ByteString.of(*data)) ?: false
+            payload: Any?,
+        ): Boolean {
+            val socket = webSocket
+            if (socket == null || !socketOpen) {
+                log(LogLevel.WARNING, "Not sending, socket not open", type)
+                return false
+            }
+            return try {
+                val text = codec.encode(type, payload)
+                log(LogLevel.DEBUG, "Sending message", type)
+                val success = socket.send(text)
                 if (!success) {
                     log(LogLevel.ERROR, "Failed to send message", type)
                 }
+                success
             } catch (e: Exception) {
                 log(LogLevel.ERROR, "Error encoding message", "$type: ${e.message}")
+                false
             }
         }
 
-        private fun sendMessageNoPayload(type: String) {
-            sendMessage<Unit>(type, null)
+        private fun sendMessageNoPayload(type: String): Boolean = sendMessage(type, null)
+
+        /**
+         * Pushes the auto-approval preference to the server (host
+         * only). Server-side auto-approval would also wave through
+         * blocked usernames before this client ever sees the request,
+         * so while the block list is non-empty the server switch
+         * stays off and join requests keep arriving here, where the
+         * blocked check and the preference are applied locally.
+         */
+        private fun sendAutoApprovalIfHost() {
+            if (_role.value != RoomRole.HOST || _roomState.value == null) return
+            val preferred = context.dataStore.get(ListenTogetherAutoApprovalKey, false)
+            val effective = preferred && _blockedUsernames.value.isEmpty()
+            if (preferred && !effective) {
+                log(
+                    LogLevel.INFO,
+                    "Server auto-approval held off",
+                    "Blocked users exist; approving locally instead",
+                )
+            }
+            sendMessage(MessageTypes.SET_AUTO_APPROVAL, SetAutoApprovalPayload(effective))
+        }
+
+        /** Host-only public switch; persists the preference and pushes it. */
+        fun setAutoApproval(enabled: Boolean) {
+            scope.launch {
+                context.safeDataStoreEdit { preferences ->
+                    preferences[ListenTogetherAutoApprovalKey] = enabled
+                }
+            }
+            if (_role.value == RoomRole.HOST && _roomState.value != null) {
+                val effective = enabled && _blockedUsernames.value.isEmpty()
+                sendMessage(MessageTypes.SET_AUTO_APPROVAL, SetAutoApprovalPayload(effective))
+            }
+        }
+
+        private fun observeAutoApprovalPreference() {
+            scope.launch {
+                try {
+                    context.dataStore.data
+                        .map { it[ListenTogetherAutoApprovalKey] ?: false }
+                        .distinctUntilChanged()
+                        .collect { sendAutoApprovalIfHost() }
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Error observing auto-approval preference")
+                }
+            }
         }
 
         // Public API methods
 
         /**
-         * Create a new listening room.
-         * If not connected, will queue the action and connect first.
+         * Create a new listening room on the Pagaska server. Any room
+         * this phone is currently in is left first; the participant
+         * name comes from the local profile (see resolveParticipantName).
          */
         fun createRoom(username: String) {
+            // Listen Together runs on the Pagaska server, so it
+            // stays off until Privacy & Policy consent: no room is
+            // created and no id, name, or photo is sent. The UI
+            // offers the consent dialog; this is the backstop for
+            // every entry point (including invite links).
+            if (!LocalProfile.hasPrivacyConsent(context)) {
+                log(LogLevel.WARNING, "Create room blocked: no privacy consent")
+                emitEvent(
+                    ListenTogetherEvent.ConnectionError(
+                        context.getString(R.string.privacy_consent_required),
+                    ),
+                )
+                return
+            }
             sessionApplyGeneration.incrementAndGet()
+            healthCheckGeneration.incrementAndGet()
+            reconnectAttempts = 0
             lastPlaybackRevision.set(0L)
-            // Clear any existing session to ensure we create a new room instead of reconnecting
+            if (_roomState.value != null) {
+                sendMessageNoPayload(MessageTypes.LEAVE_ROOM)
+            }
+            closeSocket()
             clearPersistedSession()
             sessionToken = null
             storedRoomCode = null
             wasHost = false
+            awaitingJoinApproval = false
+            _roomState.value = null
+            _role.value = RoomRole.NONE
 
-            storedUsername = username
-
-            if (_connectionState.value == ConnectionState.CONNECTED) {
-                sendMessage(MessageTypes.CREATE_ROOM, CreateRoomPayload(username))
-            } else {
-                log(LogLevel.INFO, "Not connected, queueing create room action")
-                pendingAction = PendingAction.CreateRoom(username)
-                evaluateBackgroundDisconnectPolicy("create_room_queued")
-                if (_connectionState.value == ConnectionState.DISCONNECTED ||
-                    _connectionState.value == ConnectionState.ERROR
-                ) {
-                    connect()
-                }
-                // If CONNECTING or RECONNECTING, the action will be executed when connected
-            }
+            val participantName = resolveParticipantName(username)
+            storedUsername = participantName
+            pendingAction = PendingAction.CreateRoom(participantName)
+            evaluateBackgroundDisconnectPolicy("create_room_queued")
+            startCreateRoom(participantName)
         }
 
         /**
-         * Join an existing room.
-         * If not connected, will queue the action and connect first.
+         * Join an existing room by code. The guest socket carries the
+         * participant name in a header; the host then approves or
+         * rejects the request (JoinPending, then JoinApproved or
+         * JoinRejected).
          */
         fun joinRoom(
             roomCode: String,
             username: String,
         ) {
+            if (!LocalProfile.hasPrivacyConsent(context)) {
+                log(LogLevel.WARNING, "Join room blocked: no privacy consent")
+                emitEvent(
+                    ListenTogetherEvent.JoinRejected(
+                        context.getString(R.string.privacy_consent_required),
+                    ),
+                )
+                return
+            }
+            val normalizedCode = roomCode.trim().uppercase()
+            if (normalizedCode.length != 8 || !normalizedCode.all { it.isLetterOrDigit() }) {
+                log(LogLevel.WARNING, "Invalid room code", roomCode)
+                emitEvent(
+                    ListenTogetherEvent.JoinRejected(
+                        context.getString(R.string.listen_together_room_not_found),
+                    ),
+                )
+                return
+            }
             sessionApplyGeneration.incrementAndGet()
+            healthCheckGeneration.incrementAndGet()
+            reconnectAttempts = 0
             lastPlaybackRevision.set(0L)
-            // Clear any existing session to ensure we join the new room instead of reconnecting
+            if (_roomState.value != null) {
+                sendMessageNoPayload(MessageTypes.LEAVE_ROOM)
+            }
+            closeSocket()
             clearPersistedSession()
             sessionToken = null
-            storedRoomCode = null
             wasHost = false
+            _roomState.value = null
+            _role.value = RoomRole.NONE
 
-            storedUsername = username
-
-            if (_connectionState.value == ConnectionState.CONNECTED) {
-                sendMessage(MessageTypes.JOIN_ROOM, JoinRoomPayload(roomCode.uppercase(), username))
-            } else {
-                log(LogLevel.INFO, "Not connected, queueing join room action")
-                pendingAction = PendingAction.JoinRoom(roomCode, username)
-                evaluateBackgroundDisconnectPolicy("join_room_queued")
-                if (_connectionState.value == ConnectionState.DISCONNECTED ||
-                    _connectionState.value == ConnectionState.ERROR
-                ) {
-                    connect()
-                }
-                // If CONNECTING or RECONNECTING, the action will be executed when connected
-            }
+            val participantName = resolveParticipantName(username)
+            storedUsername = participantName
+            storedRoomCode = normalizedCode
+            pendingAction = PendingAction.JoinRoom(normalizedCode, participantName)
+            evaluateBackgroundDisconnectPolicy("join_room_queued")
+            openGuestSocket(normalizedCode, participantName)
         }
 
         /**
-         * Leave the current room
+         * Leave the current room (or withdraw a pending join request).
+         * The socket only exists inside a room, so leaving also
+         * disconnects; creating or joining again reconnects.
          */
         fun leaveRoom() {
-            sendMessageNoPayload(MessageTypes.LEAVE_ROOM)
-
-            // Clear session info on intentional leave
-            sessionToken = null
-            storedRoomCode = null
+            if (_roomState.value != null) {
+                sendMessageNoPayload(MessageTypes.LEAVE_ROOM)
+            }
+            closeSocket()
+            clearRoomSession()
             storedUsername = null
-            pendingAction = null
-            _roomState.value = null
-            _role.value = RoomRole.NONE
             _userId.value = null
-            _pendingJoinRequests.value = emptyList()
-            _bufferingUsers.value = emptyList()
-            lastPlaybackRevision.set(0L)
-
-            // Clear from persistent storage
-            clearPersistedSession()
-
-            releaseWakeLock()
+            _connectionState.value = ConnectionState.DISCONNECTED
             evaluateBackgroundDisconnectPolicy("leave_room")
         }
 
@@ -1772,24 +2489,44 @@ class ListenTogetherClient
                 log(LogLevel.ERROR, "Cannot control playback", "Not host")
                 return
             }
+            // The server caps the room queue at 200 and one message at
+            // 256 KB; a longer host queue is trimmed to what the room
+            // can hold instead of failing the whole sync.
+            val cappedQueue = queue?.take(MAX_QUEUE_TRACKS)
             sendMessage(
                 MessageTypes.PLAYBACK_ACTION,
                 PlaybackActionPayload(
-                    action,
-                    trackId,
-                    position,
-                    trackInfo,
-                    insertNext,
-                    queue,
-                    queueTitle,
-                    volume,
+                    action = action,
+                    trackId = trackId,
+                    position = position,
+                    trackInfo = trackInfo,
+                    insertNext = insertNext,
+                    // change_track carries no queue on this server;
+                    // it is sent as sync_queue right below.
+                    queue = if (action == PlaybackActions.CHANGE_TRACK) null else cappedQueue,
+                    queueTitle = queueTitle,
+                    volume = volume,
                     capturedAtServerTime =
                         serverTimeNow().takeIf {
                             position != null &&
                                 (action == PlaybackActions.PLAY || action == PlaybackActions.PAUSE || action == PlaybackActions.SEEK)
                         },
+                    // Start the new track paused, like the old
+                    // server did; the manager follows with PLAY when
+                    // the host is actually playing.
+                    isPlaying = if (action == PlaybackActions.CHANGE_TRACK) false else null,
                 ),
             )
+            if (action == PlaybackActions.CHANGE_TRACK && cappedQueue != null) {
+                sendMessage(
+                    MessageTypes.PLAYBACK_ACTION,
+                    PlaybackActionPayload(
+                        action = PlaybackActions.SYNC_QUEUE,
+                        queue = cappedQueue,
+                        queueTitle = queueTitle,
+                    ),
+                )
+            }
         }
 
         /**
@@ -1816,7 +2553,7 @@ class ListenTogetherClient
                 log(LogLevel.WARNING, "Host should not suggest tracks")
                 return
             }
-            sendMessage(MessageTypes.SUGGEST_TRACK, SuggestTrackPayload(trackInfo))
+            sendMessage(MessageTypes.SUGGEST_TRACK, SuggestTrackPayload(trackInfo, UUID.randomUUID().toString()))
             scope.launch(Dispatchers.Main) {
                 Toast.makeText(context, context.getString(R.string.listen_together_suggestion_sent), Toast.LENGTH_SHORT).show()
             }
@@ -1893,6 +2630,8 @@ class ListenTogetherClient
                 saveBlockedUsernames()
             }
 
+            // A non-empty block list holds server auto-approval off.
+            sendAutoApprovalIfHost()
             log(LogLevel.INFO, "User blocked", username)
         }
 
@@ -1909,6 +2648,7 @@ class ListenTogetherClient
                 saveBlockedUsernames()
             }
 
+            sendAutoApprovalIfHost()
             log(LogLevel.INFO, "User unblocked", username)
         }
 
@@ -1934,21 +2674,13 @@ class ListenTogetherClient
          */
         fun forceReconnect() {
             log(LogLevel.INFO, "Forcing reconnection to server")
-            reconnectAttempts = 0 // Reset attempts to retry from start
-
-            if (webSocket != null) {
-                try {
-                    webSocket?.close(1000, "Forcing reconnection")
-                } catch (e: Exception) {
-                    log(LogLevel.DEBUG, "Error closing WebSocket", e.message)
-                }
-                webSocket = null
-            }
-
+            reconnectAttempts = 0
+            // Close without leaving: the session token (or the pending
+            // join) is what connect() resumes from, and the server
+            // keeps the seat during its disconnect grace period.
+            closeSocket()
             _connectionState.value = ConnectionState.DISCONNECTED
             evaluateBackgroundDisconnectPolicy("force_reconnect")
-
-            // Attempt connection with reset backoff
             scope.launch {
                 delay(500)
                 connect()

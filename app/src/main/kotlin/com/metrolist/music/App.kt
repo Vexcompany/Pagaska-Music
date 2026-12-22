@@ -34,6 +34,7 @@ import com.metrolist.music.extensions.toEnum
 import com.metrolist.music.extensions.toInetSocketAddress
 import com.metrolist.music.lyrics.KuGouLyricsProvider
 import com.metrolist.music.utils.CrashHandler
+import com.metrolist.music.utils.PagaskaNotificationSound
 import com.metrolist.music.utils.SongCacheConfig
 import com.metrolist.music.utils.YTPlayerUtils
 import com.metrolist.music.utils.cipher.CipherDeobfuscator
@@ -127,6 +128,13 @@ class App :
             }
 
             observeSettingsChanges()
+        }
+
+        // Mesin Waktu Suara: (re)arm the daily local memory check. Same
+        // PendingIntent every time, so this never stacks alarms; respects
+        // the on/off setting. Fail-open like the invalidations below.
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching { com.metrolist.music.memory.MemoryTimeMachine.scheduleFromPreferences(this@App) }
         }
 
         // One-time invalidation of stale pre-PR #27 Kugou lyrics rows (see
@@ -285,16 +293,21 @@ class App :
 
         YouTube.useLoginForBrowse = settings[UseLoginForBrowse] ?: true
 
+        // Versioned id: the shipped "updates" channel already exists on user
+        // phones and its sound cannot be changed by the app, so the signature
+        // sound needs a fresh channel. The old one is removed below.
         val channel =
             NotificationChannel(
-                "updates",
+                "updates_v2",
                 getString(R.string.update_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = getString(R.string.update_channel_desc)
+                PagaskaNotificationSound.applyTo(this, this@App)
             }
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(channel)
+        nm.deleteNotificationChannel("updates")
     }
 
     private fun observeSettingsChanges() {

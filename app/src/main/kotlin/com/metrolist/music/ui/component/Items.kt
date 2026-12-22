@@ -1003,7 +1003,7 @@ fun PlaylistListItem(
     badges = badges,
     thumbnailContent = {
         PlaylistThumbnail(
-            thumbnails = playlist.thumbnails,
+            thumbnails = playlistCoverModel(LocalContext.current, playlist.id).takeIf { playlist.playlist.browseId == null }?.let(::listOf) ?: playlist.thumbnails,
             size = ListThumbnailSize,
             placeHolder = {
                 val painter = when (playlist.playlist.name) {
@@ -1105,7 +1105,7 @@ fun PlaylistGridItem(
     thumbnailContent = {
         val width = maxWidth
         PlaylistThumbnail(
-            thumbnails = playlist.thumbnails,
+            thumbnails = playlistCoverModel(LocalContext.current, playlist.id).takeIf { playlist.playlist.browseId == null }?.let(::listOf) ?: playlist.thumbnails,
             size = width,
             placeHolder = {
                 val painter = when (playlist.playlist.name) {
@@ -1720,7 +1720,10 @@ fun PlaylistThumbnail(
         1 -> AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
                 .data(thumbnails[0].resize((size.value * 3).toInt()))
-                .apply { /* Removed cache key extensions due to unresolved in env */ }
+                // Pin cache keys so a replaced local cover file (same path,
+                // new ?v=lastModified) is not served stale from Coil cache.
+                .memoryCacheKey("${thumbnails[0]}@${size.value}")
+                .diskCacheKey("${thumbnails[0]}@${size.value}")
                 .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
                 .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                 .networkCachePolicy(coil3.request.CachePolicy.ENABLED)

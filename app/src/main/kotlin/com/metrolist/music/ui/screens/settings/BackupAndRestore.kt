@@ -28,7 +28,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +53,7 @@ import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.PlaylistFileImportHost
 import com.metrolist.music.ui.component.rememberPlaylistFileImportState
 import com.metrolist.music.ui.utils.backToMain
@@ -207,7 +207,7 @@ fun BackupAndRestore(
             },
             title = { Text(stringResource(R.string.restore_confirm_title)) },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRestoreConfirmDialog = false
                         pendingRestoreUri = null
@@ -217,7 +217,7 @@ fun BackupAndRestore(
                 ) {
                     Text(stringResource(android.R.string.cancel))
                 }
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRestoreConfirmDialog = false
                         pendingRestoreUri?.let { uri ->

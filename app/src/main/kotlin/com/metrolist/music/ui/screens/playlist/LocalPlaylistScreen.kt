@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -49,7 +50,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -135,6 +135,12 @@ import com.metrolist.music.ui.component.ExpandableText
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.ui.component.OverlayEditButton
+import com.metrolist.music.ui.component.PagaskaTextButton
+import com.metrolist.music.ui.component.PlaylistCoverCropDialog
+import com.metrolist.music.ui.component.decodeLyricsSharePhoto
+import com.metrolist.music.ui.component.deletePlaylistCover
+import com.metrolist.music.ui.component.playlistCoverModel
+import com.metrolist.music.ui.component.savePlaylistCover
 import com.metrolist.music.ui.component.SongListItem
 import com.metrolist.music.ui.component.SortHeader
 import com.metrolist.music.ui.component.TextFieldDialog
@@ -159,6 +165,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import java.io.File
 import java.time.LocalDateTime
 import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
@@ -348,13 +355,13 @@ fun LocalPlaylistScreen(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showRemoveDownloadDialog = false },
                 ) {
                     Text(text = stringResource(android.R.string.cancel))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                         if (!editable) {
@@ -396,19 +403,21 @@ fun LocalPlaylistScreen(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showDeletePlaylistDialog = false
                     },
                 ) {
                     Text(text = stringResource(android.R.string.cancel))
                 }
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showDeletePlaylistDialog = false
                         database.query {
                             playlist?.let { delete(it.playlist) }
                         }
+                        // Local custom cover file goes with the playlist.
+                        playlist?.let { deletePlaylistCover(context, it.id) }
                         viewModel.viewModelScope.launch(Dispatchers.IO) {
                             playlist?.playlist?.browseId?.let { YouTube.deletePlaylist(it) }
                         }
@@ -903,10 +912,90 @@ fun LocalPlaylistHeader(
     val editable: Boolean = playlist.playlist.isEditable
 
     val overrideThumbnail = remember { mutableStateOf<String?>(null) }
+
+    // Local playlists (no browseId) keep a custom cover as a plain file,
+    // filesDir/playlist_covers/<id>.jpg; its existence is the marker, no DB
+    // schema change. Remote playlists keep the upload flow below untouched.
+    val isLocalPlaylist = playlist.playlist.browseId == null
+    var coverVersion by remember(playlist.id) { mutableIntStateOf(0) }
+    val localCoverModel =
+        remember(playlist.id, coverVersion) {
+            if (isLocalPlaylist) playlistCoverModel(context, playlist.id) else null
+        }
+    val effectiveThumbnails =
+        if (localCoverModel != null) listOf(localCoverModel) else playlist.thumbnails
     var isCustomThumbnail: Boolean =
-        playlist.thumbnails.firstOrNull()?.let {
-            it.contains("studio_square_thumbnail") || it.contains("content://com.metrolist.music")
-        } ?: false
+        localCoverModel != null ||
+            (playlist.thumbnails.firstOrNull()?.let {
+                it.contains("studio_square_thumbnail") || it.contains("content://com.metrolist.music")
+            } ?: false)
+    var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val coverFailedStr = stringResource(R.string.playlist_cover_failed)
+
+    // Decode (EXIF orientation only, fresh bitmap) then square-crop dialog.
+    // Cancelling picker/camera never reaches this, cover stays untouched.
+    fun applyCoverPhoto(
+        uri: Uri,
+        deleteSourceAfter: Boolean,
+    ) {
+        scope.launch {
+            val bitmap = decodeLyricsSharePhoto(context, uri)
+            if (deleteSourceAfter) {
+                pendingCameraFile?.delete()
+                pendingCameraFile = null
+            }
+            if (bitmap == null) {
+                Toast.makeText(context, coverFailedStr, Toast.LENGTH_SHORT).show()
+            } else {
+                cropBitmap = bitmap
+            }
+        }
+    }
+
+    val coverPickLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) applyCoverPhoto(uri, deleteSourceAfter = false)
+        }
+    val coverCameraLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val uri = pendingCameraUri
+            pendingCameraUri = null
+            if (success && uri != null) {
+                applyCoverPhoto(uri, deleteSourceAfter = true)
+            } else {
+                pendingCameraFile?.delete()
+                pendingCameraFile = null
+            }
+        }
+
+    fun launchCoverCamera() {
+        runCatching {
+            val file = File(context.cacheDir, "playlist_cover_camera.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.FileProvider", file)
+            pendingCameraFile = file
+            pendingCameraUri = uri
+            coverCameraLauncher.launch(uri)
+        }.onFailure {
+            Toast.makeText(context, coverFailedStr, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun removeLocalCover() {
+        overrideThumbnail.value = null
+        scope.launch(Dispatchers.IO) {
+            deletePlaylistCover(context, playlist.id)
+            // Drop a legacy cache-URI cover so the default (song thumbnails)
+            // really comes back instead of a stale cache file.
+            if (playlist.playlist.thumbnailUrl?.startsWith("content://") == true) {
+                database.query {
+                    update(playlist.playlist.copy(thumbnailUrl = null))
+                }
+            }
+            withContext(Dispatchers.Main) { coverVersion++ }
+        }
+    }
 
     val result = remember { mutableStateOf<Uri?>(null) }
     var pendingCropDestUri by remember { mutableStateOf<Uri?>(null) }
@@ -964,6 +1053,49 @@ fun LocalPlaylistHeader(
                 cropLauncher.launch(intent)
             }
         }
+
+    // Local: gallery photo goes to the square-crop dialog and is saved as a
+    // file. Remote: existing UCrop + upload flow (pickLauncher) unchanged.
+    fun launchCoverPicker() {
+        if (isLocalPlaylist) {
+            coverPickLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        } else {
+            pickLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }
+    }
+
+    fun showCoverMenu() {
+        menuState.show(
+            {
+                CustomThumbnailMenu(
+                    onCamera = if (isLocalPlaylist) ({ launchCoverCamera() }) else null,
+                    showRemove = isCustomThumbnail,
+                    onEdit = { launchCoverPicker() },
+                    onRemove = {
+                        when {
+                            playlist.playlist.browseId == null -> removeLocalCover()
+                            else -> {
+                                scope.launch(Dispatchers.IO) {
+                                    YouTube.removeThumbnailPlaylist(playlist.playlist.browseId).onSuccess { newThumbnailUrl ->
+                                        overrideThumbnail.value = newThumbnailUrl
+                                        database.query {
+                                            update(playlist.playlist.copy(thumbnailUrl = newThumbnailUrl))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        isCustomThumbnail = false
+                    },
+                    onDismiss = menuState::dismiss,
+                )
+            },
+        )
+    }
 
     LaunchedEffect(result.value) {
         val uri = result.value ?: return@LaunchedEffect
@@ -1030,15 +1162,37 @@ fun LocalPlaylistHeader(
                 .padding(top = 8.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        cropBitmap?.let { bitmap ->
+            PlaylistCoverCropDialog(
+                bitmap = bitmap,
+                onDismiss = { cropBitmap = null },
+                onConfirm = { transform ->
+                    cropBitmap = null
+                    scope.launch {
+                        val saved = savePlaylistCover(context, playlist.id, bitmap, transform)
+                        if (saved) {
+                            if (playlist.playlist.thumbnailUrl?.startsWith("content://") == true) {
+                                withContext(Dispatchers.IO) {
+                                    database.query {
+                                        update(playlist.playlist.copy(thumbnailUrl = null))
+                                    }
+                                }
+                            }
+                            coverVersion++
+                        } else {
+                            Toast.makeText(context, coverFailedStr, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+            )
+        }
         if (showEditNoteDialog) {
             ActionPromptDialog(
                 title = stringResource(R.string.edit_playlist_cover),
                 onDismiss = { showEditNoteDialog = false },
                 onConfirm = {
                     showEditNoteDialog = false
-                    pickLauncher.launch(
-                        PickVisualMediaRequest(mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
+                    launchCoverPicker()
                 },
                 onCancel = { showEditNoteDialog = false },
             ) {
@@ -1060,7 +1214,7 @@ fun LocalPlaylistHeader(
         Box(
             modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
         ) {
-            when (playlist.thumbnails.size) {
+            when (effectiveThumbnails.size) {
                 0 -> {
                     Surface(
                         modifier =
@@ -1082,6 +1236,19 @@ fun LocalPlaylistHeader(
                             )
                         }
                     }
+                    if (editable) {
+                        OverlayEditButton(
+                            visible = true,
+                            alignment = Alignment.BottomEnd,
+                            onClick = {
+                                if (isLocalPlaylist || isCustomThumbnail) {
+                                    showCoverMenu()
+                                } else {
+                                    showEditNoteDialog = true
+                                }
+                            },
+                        )
+                    }
                 }
 
                 1 -> {
@@ -1093,7 +1260,7 @@ fun LocalPlaylistHeader(
                         shape = RoundedCornerShape(3.dp),
                     ) {
                         AsyncImage(
-                            model = overrideThumbnail.value ?: playlist.thumbnails[0],
+                            model = localCoverModel ?: overrideThumbnail.value ?: effectiveThumbnails[0],
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
@@ -1104,43 +1271,8 @@ fun LocalPlaylistHeader(
                             visible = true,
                             alignment = Alignment.BottomEnd,
                             onClick = {
-                                if (isCustomThumbnail) {
-                                    menuState.show(
-                                        {
-                                            CustomThumbnailMenu(
-                                                onEdit = {
-                                                    pickLauncher.launch(
-                                                        PickVisualMediaRequest(
-                                                            mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                                        ),
-                                                    )
-                                                },
-                                                onRemove = {
-                                                    when {
-                                                        playlist.playlist.browseId == null -> {
-                                                            overrideThumbnail.value = null
-                                                            database.query {
-                                                                update(playlist.playlist.copy(thumbnailUrl = null))
-                                                            }
-                                                        }
-
-                                                        else -> {
-                                                            scope.launch(Dispatchers.IO) {
-                                                                YouTube.removeThumbnailPlaylist(playlist.playlist.browseId).onSuccess { newThumbnailUrl ->
-                                                                    overrideThumbnail.value = newThumbnailUrl
-                                                                    database.query {
-                                                                        update(playlist.playlist.copy(thumbnailUrl = newThumbnailUrl))
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    isCustomThumbnail = false
-                                                },
-                                                onDismiss = menuState::dismiss,
-                                            )
-                                        },
-                                    )
+                                if (isLocalPlaylist || isCustomThumbnail) {
+                                    showCoverMenu()
                                 } else {
                                     showEditNoteDialog = true
                                 }
@@ -1165,7 +1297,7 @@ fun LocalPlaylistHeader(
                                 Alignment.BottomEnd,
                             ).fastForEachIndexed { index, alignment ->
                                 AsyncImage(
-                                    model = playlist.thumbnails.getOrNull(index),
+                                    model = effectiveThumbnails.getOrNull(index),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier =
@@ -1181,43 +1313,8 @@ fun LocalPlaylistHeader(
                             visible = true,
                             alignment = Alignment.BottomEnd,
                             onClick = {
-                                if (isCustomThumbnail) {
-                                    menuState.show(
-                                        {
-                                            CustomThumbnailMenu(
-                                                onEdit = {
-                                                    pickLauncher.launch(
-                                                        PickVisualMediaRequest(
-                                                            mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                                        ),
-                                                    )
-                                                },
-                                                onRemove = {
-                                                    when {
-                                                        playlist.playlist.browseId == null -> {
-                                                            overrideThumbnail.value = null
-                                                            database.query {
-                                                                update(playlist.playlist.copy(thumbnailUrl = null))
-                                                            }
-                                                        }
-
-                                                        else -> {
-                                                            scope.launch(Dispatchers.IO) {
-                                                                YouTube.removeThumbnailPlaylist(playlist.playlist.browseId).onSuccess { newThumbnailUrl ->
-                                                                    overrideThumbnail.value = newThumbnailUrl
-                                                                    database.query {
-                                                                        update(playlist.playlist.copy(thumbnailUrl = newThumbnailUrl))
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    isCustomThumbnail = false
-                                                },
-                                                onDismiss = menuState::dismiss,
-                                            )
-                                        },
-                                    )
+                                if (isLocalPlaylist || isCustomThumbnail) {
+                                    showCoverMenu()
                                 } else {
                                     showEditNoteDialog = true
                                 }

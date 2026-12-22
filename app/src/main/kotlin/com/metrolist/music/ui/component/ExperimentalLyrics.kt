@@ -223,11 +223,16 @@ fun ExperimentalLyrics(
     val lines by lyricsViewModel.lines.collectAsStateWithLifecycle()
     val mergedLyricsList by lyricsViewModel.mergedLyricsList.collectAsStateWithLifecycle()
 
-    LaunchedEffect(lyrics, enabledLanguages, romanizeCyrillicByLine, showIntervalIndicator) {
-        lyricsViewModel.processLyrics(lyrics, enabledLanguages, romanizeCyrillicByLine, showIntervalIndicator)
+    val durationMs = (mediaMetadata?.duration ?: 0) * 1000L
+    LaunchedEffect(lyrics, enabledLanguages, romanizeCyrillicByLine, showIntervalIndicator, durationMs) {
+        lyricsViewModel.processLyrics(lyrics, enabledLanguages, romanizeCyrillicByLine, showIntervalIndicator, durationMs)
     }
 
-    val isSynced = remember(lyrics) { lyricsTextLooksSynced(lyrics) }
+    // Estimated timing (plain YouTube Music lyrics) also drives the
+    // active line + auto-scroll, marked isEstimated on the entries.
+    val isSynced = remember(lyrics, lines) {
+        lyricsTextLooksSynced(lyrics) || lines.any { it.isEstimated }
+    }
     val hasWordTimings = remember(lines) { lines.any { it.words?.isNotEmpty() == true } }
 
     DisposableEffect(Unit) {

@@ -3,6 +3,7 @@ package com.metrolist.music.playback.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.metrolist.music.memory.MemoryTimeMachine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,6 +20,7 @@ class MusicAlarmRescheduleReceiver : BroadcastReceiver() {
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         MusicAlarmScheduler.scheduleFromPreferences(context)
+                        MemoryTimeMachine.scheduleFromPreferences(context)
                     } finally {
                         pendingResult.finish()
                     }

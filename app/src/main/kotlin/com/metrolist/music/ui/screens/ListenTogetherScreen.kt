@@ -6,6 +6,9 @@
 package com.metrolist.music.ui.screens
 
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -16,7 +19,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -55,15 +60,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +78,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -90,19 +96,28 @@ import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.R
 import com.metrolist.music.constants.AppBarHeight
 import com.metrolist.music.constants.ListenTogetherInTopBarKey
+import com.metrolist.music.constants.ListenTogetherServerUrlKey
 import com.metrolist.music.constants.ListenTogetherUsernameKey
 import com.metrolist.music.listentogether.ConnectionState
 import com.metrolist.music.listentogether.JoinRequestPayload
+import com.metrolist.music.listentogether.ListenTogetherServers
 import com.metrolist.music.listentogether.ListenTogetherEvent
+import com.metrolist.music.listentogether.RoomAvatar
 import com.metrolist.music.listentogether.RoomRole
 import com.metrolist.music.listentogether.SuggestionReceivedPayload
 import com.metrolist.music.listentogether.UserInfo
+import com.metrolist.music.profile.LocalProfile
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.IconButton
+import com.metrolist.music.ui.component.PagaskaTextButton
+import com.metrolist.music.ui.component.PrivacyConsentDialog
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberPreference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.IconButton as MaterialIconButton
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.neoPrimaryTextColor
 import com.metrolist.music.ui.theme.neoSecondaryTextColor
 import com.metrolist.music.ui.theme.neoTertiaryTextColor
@@ -134,22 +149,48 @@ fun ListenTogetherScreen(
 
     var savedUsername by rememberPreference(ListenTogetherUsernameKey, "")
     var roomCodeInput by rememberSaveable { mutableStateOf("") }
-    var usernameInput by rememberSaveable { mutableStateOf(savedUsername) }
+    var usernameInput by rememberSaveable { mutableStateOf("") }
+    // Participant name from the local profile (profile name, or the
+    // stable RYVN#xxxx default). It prefills the field; with no
+    // profile name set the field can still be changed for one room.
+    var participantName by remember { mutableStateOf("") }
 
     var isCreatingRoom by rememberSaveable { mutableStateOf(false) }
     var isJoiningRoom by rememberSaveable { mutableStateOf(false) }
     var joinErrorMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // Privacy & Policy consent gates Listen Together and the
+    // server profile; without it create/join offer the consent
+    // dialog instead of contacting the server.
+    var hasPrivacyConsent by remember { mutableStateOf(true) }
+    var showPrivacyConsent by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        hasPrivacyConsent =
+            withContext(Dispatchers.IO) { LocalProfile.hasPrivacyConsent(context) }
+    }
+    if (showPrivacyConsent) {
+        PrivacyConsentDialog(
+            onGranted = {
+                showPrivacyConsent = false
+                hasPrivacyConsent = true
+            },
+            onDeclined = { showPrivacyConsent = false },
+        )
+    }
+
     var selectedUserForMenu by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedUsername by rememberSaveable { mutableStateOf<String?>(null) }
+    // Participant whose custom photo may be saved to the gallery.
+    // Only ever set for a custom photo, never for the default logo.
+    var savePhotoUser by remember { mutableStateOf<UserInfo?>(null) }
 
     val waitingForApprovalText = stringResource(R.string.waiting_for_approval)
-    val invalidRoomCodeText = stringResource(R.string.invalid_room_code)
     val joinRequestDeniedText = stringResource(R.string.join_request_denied)
 
-    LaunchedEffect(savedUsername) {
-        if (usernameInput.isBlank() && savedUsername.isNotBlank()) {
-            usernameInput = savedUsername
+    LaunchedEffect(Unit) {
+        participantName = withContext(Dispatchers.IO) { LocalProfile.participantName(context) }
+        if (usernameInput.isBlank()) {
+            usernameInput = participantName
         }
     }
 
@@ -157,15 +198,35 @@ fun ListenTogetherScreen(
         listenTogetherManager.events.collect { event ->
             when (event) {
                 is ListenTogetherEvent.JoinRejected -> {
-                    val reason = event.reason
-                    joinErrorMessage =
-                        when {
-                            reason.isNullOrBlank() -> joinRequestDeniedText
-                            reason.contains("invalid", ignoreCase = true) -> invalidRoomCodeText
-                            else -> "$joinRequestDeniedText: $reason"
-                        }
+                    joinErrorMessage = event.reason.ifBlank { joinRequestDeniedText }
                     isJoiningRoom = false
                     isCreatingRoom = false
+                }
+
+                is ListenTogetherEvent.JoinPending -> {
+                    isJoiningRoom = true
+                    joinErrorMessage = null
+                }
+
+                is ListenTogetherEvent.ConnectionError -> {
+                    joinErrorMessage = event.error
+                    isJoiningRoom = false
+                    isCreatingRoom = false
+                }
+
+                is ListenTogetherEvent.SuggestionApproved -> {
+                    Toast
+                        .makeText(
+                            context,
+                            context.getString(R.string.listen_together_suggestion_approved, event.trackTitle),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                }
+
+                is ListenTogetherEvent.SuggestionRejected -> {
+                    Toast
+                        .makeText(context, R.string.listen_together_suggestion_rejected, Toast.LENGTH_SHORT)
+                        .show()
                 }
 
                 is ListenTogetherEvent.JoinApproved -> {
@@ -188,10 +249,37 @@ fun ListenTogetherScreen(
     val isInRoom = listenTogetherManager.isInRoom
     val isHost = roomState?.hostId == userId
 
+    // Save-photo dialog for a participant's custom photo. The
+    // default logo never reaches this: callers gate on
+    // RoomAvatar.isCustomPhoto and the dialog re-checks.
+    savePhotoUser?.let { user ->
+        SaveParticipantPhotoDialog(
+            username = user.username,
+            avatar = user.avatar,
+            avatarUrl = user.avatarUrl,
+            avatarKind = user.avatarKind,
+            onDismiss = { savePhotoUser = null },
+        )
+    }
+
     // User action menu dialog
     if (selectedUserForMenu != null && selectedUsername != null) {
+        val managedUser = roomState?.users?.firstOrNull { it.userId == selectedUserForMenu }
         UserActionDialog(
             username = selectedUsername ?: "",
+            onSavePhoto =
+                if (
+                    managedUser != null &&
+                    RoomAvatar.isCustomParticipantPhoto(
+                        managedUser.avatar,
+                        managedUser.avatarUrl,
+                        managedUser.avatarKind,
+                    )
+                ) {
+                    { savePhotoUser = managedUser }
+                } else {
+                    null
+                },
             onKick = {
                 selectedUserForMenu?.let {
                     listenTogetherManager.kickUser(it, "Removed by host")
@@ -287,6 +375,13 @@ fun ListenTogetherScreen(
                     RoomStatusCard(
                         roomCode = room.roomCode,
                         isHost = isHost,
+                        // The name this phone shows in the room right
+                        // now (profile name, or the RYVN default while
+                        // no profile name is set); it goes into the
+                        // share link so friends see whose room it is.
+                        participantName =
+                            room.users.firstOrNull { it.userId == userId }?.username
+                                ?: participantName,
                         context = context,
                     )
                 }
@@ -299,12 +394,33 @@ fun ListenTogetherScreen(
                         users = connectedUsers,
                         isHost = isHost,
                         currentUserId = currentUserIdValue,
-                        onUserClick = { clickedUserId, username ->
-                            if (isHost && clickedUserId != currentUserIdValue) {
-                                selectedUserForMenu = clickedUserId
-                                selectedUsername = username
+                        onUserClick = { clickedUser ->
+                            if (isHost && clickedUser.userId != currentUserIdValue) {
+                                selectedUserForMenu = clickedUser.userId
+                                selectedUsername = clickedUser.username
+                            } else if (
+                                RoomAvatar.isCustomParticipantPhoto(
+                                    clickedUser.avatar,
+                                    clickedUser.avatarUrl,
+                                    clickedUser.avatarKind,
+                                )
+                            ) {
+                                // Saving exists only for a custom
+                                // photo; the default logo is not
+                                // tappable for saving at all.
+                                savePhotoUser = clickedUser
                             }
                         },
+                    )
+                }
+
+                item {
+                    Text(
+                        text = stringResource(R.string.listen_together_avatar_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
@@ -359,32 +475,38 @@ fun ListenTogetherScreen(
             item {
                 JoinCreateRoomSection(
                     usernameInput = usernameInput,
-                    onUsernameChange = { usernameInput = it },
+                    onUsernameChange = { usernameInput = it.take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH) },
                     roomCodeInput = roomCodeInput,
                     onRoomCodeChange = { roomCodeInput = it },
-                    savedUsername = savedUsername,
+                    savedUsername = participantName,
                     isJoiningRoom = isJoiningRoom,
                     joinErrorMessage = joinErrorMessage,
                     waitingForApprovalText = waitingForApprovalText,
                     bringIntoViewRequester = bringIntoViewRequester,
                     onCreateRoom = {
-                        val username = usernameInput.takeIf { it.isNotBlank() } ?: savedUsername
-                        val finalUsername = username.trim()
+                        if (!hasPrivacyConsent) {
+                            showPrivacyConsent = true
+                        } else {
+                        val username = usernameInput.takeIf { it.isNotBlank() } ?: participantName
+                        val finalUsername = username.trim().take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH)
                         if (finalUsername.isNotBlank()) {
                             savedUsername = finalUsername
                             Toast.makeText(context, R.string.creating_room, Toast.LENGTH_SHORT).show()
                             isCreatingRoom = true
                             isJoiningRoom = false
                             joinErrorMessage = null
-                            listenTogetherManager.connect()
                             listenTogetherManager.createRoom(finalUsername)
                         } else {
                             Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
                         }
+                        }
                     },
                     onJoinRoom = {
-                        val username = usernameInput.takeIf { it.isNotBlank() } ?: savedUsername
-                        val finalUsername = username.trim()
+                        if (!hasPrivacyConsent) {
+                            showPrivacyConsent = true
+                        } else {
+                        val username = usernameInput.takeIf { it.isNotBlank() } ?: participantName
+                        val finalUsername = username.trim().take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH)
                         if (finalUsername.isNotBlank()) {
                             savedUsername = finalUsername
                             Toast
@@ -396,10 +518,10 @@ fun ListenTogetherScreen(
                             isJoiningRoom = true
                             isCreatingRoom = false
                             joinErrorMessage = null
-                            listenTogetherManager.connect()
                             listenTogetherManager.joinRoom(roomCodeInput, finalUsername)
                         } else {
                             Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
+                        }
                         }
                     },
                     onFieldFocused = {
@@ -651,6 +773,7 @@ private fun ConnectionStatusCard(
 private fun RoomStatusCard(
     roomCode: String,
     isHost: Boolean,
+    participantName: String,
     context: Context,
 ) {
     Card(
@@ -698,10 +821,18 @@ private fun RoomStatusCard(
 
             if (isHost) {
                 Spacer(modifier = Modifier.height(16.dp))
+                // Pagaska invite link: the current participant name
+                // (profile name, changeable any time; the RYVN name
+                // only while no profile name is set) plus the room
+                // code. The name is only a label for friends — the
+                // code is what joins the room.
                 val inviteLink =
-                    remember(roomCode) {
-                        "https://metrolist.cc/listen?code=$roomCode"
+                    remember(roomCode, participantName) {
+                        val name = participantName.ifBlank { "Pagaska" }
+                        "https://music.pagaska.my.id/listen/${Uri.encode(name)}/$roomCode"
                     }
+                val shareRoomText =
+                    stringResource(R.string.listen_together_share_room_text, inviteLink)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -743,6 +874,33 @@ private fun RoomStatusCard(
                         Text(stringResource(R.string.copy_code))
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                FilledTonalButton(
+                    onClick = {
+                        val sendIntent =
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareRoomText)
+                            }
+                        context.startActivity(
+                            Intent.createChooser(
+                                sendIntent,
+                                context.getString(R.string.listen_together_share_room),
+                            ),
+                        )
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.share),
+                        contentDescription = stringResource(R.string.listen_together_share_room),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.listen_together_share_room))
+                }
             }
         }
     }
@@ -753,7 +911,7 @@ private fun ConnectedUsersSection(
     users: List<UserInfo>,
     isHost: Boolean,
     currentUserId: String,
-    onUserClick: (String, String) -> Unit,
+    onUserClick: (UserInfo) -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -785,11 +943,240 @@ private fun ConnectedUsersSection(
                     UserAvatar(
                         user = user,
                         isCurrentUser = user.userId == currentUserId,
-                        isClickable = isHost && user.userId != currentUserId,
-                        onClick = { onUserClick(user.userId, user.username) },
+                        // Tappable to manage (host, other user) or to
+                        // save a custom photo. A default-logo avatar
+                        // alone never makes a participant tappable.
+                        isClickable =
+                            (isHost && user.userId != currentUserId) ||
+                                RoomAvatar.isCustomParticipantPhoto(
+                                    user.avatar,
+                                    user.avatarUrl,
+                                    user.avatarKind,
+                                ),
+                        onClick = { onUserClick(user) },
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * A participant's room avatar: their server profile photo
+ * (`avatar_url`, downloaded once and cached, see RoomAvatar), a
+ * legacy data-URL copy from older clients or a sync fallback
+ * (decoded within strict bounds), the bundled Pagaska logo for
+ * the default-logo marker/kind, or a Neo coloured initial when
+ * there is no avatar at all (older clients). For this phone's
+ * own participant the local photo file wins, so our avatar shows
+ * without a download and even before the server echoes it back;
+ * with no custom photo our own avatar is the logo too. The logo
+ * is display-only — no save/download/share action anywhere is
+ * attached to it, and it is never downloaded.
+ */
+@Composable
+internal fun ParticipantAvatar(
+    username: String,
+    avatar: String?,
+    size: androidx.compose.ui.unit.Dp,
+    isCurrentUser: Boolean = false,
+    avatarUrl: String? = null,
+    avatarKind: String? = null,
+) {
+    val context = LocalContext.current
+    val (serverUrl) =
+        rememberPreference(
+            ListenTogetherServerUrlKey,
+            ListenTogetherServers.defaultServerUrl,
+        )
+    val bitmap by
+        produceState<Bitmap?>(
+            initialValue = null,
+            avatar,
+            avatarUrl,
+            avatarKind,
+            isCurrentUser,
+            serverUrl,
+        ) {
+            value =
+                withContext(Dispatchers.IO) {
+                    when {
+                        RoomAvatar.isDefaultLogo(avatar) ||
+                            RoomAvatar.isDefaultLogoKind(avatarKind) -> null
+
+                        isCurrentUser ->
+                            RoomAvatar.ownPhotoBitmap(context)
+                                ?: RoomAvatar.decode(avatar)
+                                ?: RoomAvatar.loadRemoteAvatar(context, serverUrl, avatarUrl)
+
+                        else ->
+                            RoomAvatar.loadRemoteAvatar(context, serverUrl, avatarUrl)
+                                ?: RoomAvatar.decode(avatar)
+                    }
+                }
+        }
+    val hasOwnCustomPhoto by produceState<Boolean?>(initialValue = null, isCurrentUser) {
+        value =
+            if (isCurrentUser) {
+                withContext(Dispatchers.IO) { LocalProfile.hasPhoto(context) }
+            } else {
+                false
+            }
+    }
+    val photo = bitmap
+    val showDefaultLogo =
+        RoomAvatar.isDefaultLogo(avatar) ||
+            RoomAvatar.isDefaultLogoKind(avatarKind) ||
+            (
+                avatar == null && avatarUrl == null && isCurrentUser &&
+                    hasOwnCustomPhoto == false
+            )
+    if (showDefaultLogo) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(NeoBrutalismPalette.Panel)
+                    .border(2.dp, NeoBrutalismPalette.Ink, CircleShape),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.pagaska_logo),
+                contentDescription =
+                    stringResource(R.string.profile_default_avatar_desc),
+                contentScale = ContentScale.Fit,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(size * 0.08f),
+            )
+        }
+    } else if (photo != null) {
+        Image(
+            bitmap = photo.asImageBitmap(),
+            contentDescription = username,
+            contentScale = ContentScale.Crop,
+            modifier =
+                Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .border(2.dp, NeoBrutalismPalette.Ink, CircleShape),
+        )
+    } else {
+        // Deterministic Neo colour per name, so the same person
+        // keeps the same initial colour across rooms.
+        val colors =
+            listOf(
+                NeoBrutalismPalette.Yellow,
+                NeoBrutalismPalette.Lime,
+                NeoBrutalismPalette.Pink,
+            )
+        val color = colors[(username.hashCode() and Int.MAX_VALUE) % colors.size]
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(color)
+                    .border(2.dp, NeoBrutalismPalette.Ink, CircleShape),
+        ) {
+            Text(
+                text = username.trim().take(1).uppercase().ifEmpty { "?" },
+                style =
+                    if (size >= 56.dp) {
+                        MaterialTheme.typography.titleLarge
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
+                fontWeight = FontWeight.Bold,
+                color = NeoBrutalismPalette.Ink,
+            )
+        }
+    }
+}
+
+/**
+ * Save-to-gallery confirmation for a participant's custom photo,
+ * whether it arrived as a server `avatar_url` or a legacy data
+ * URL. Renders nothing at all unless the avatar really is a
+ * custom photo: the default Pagaska logo (and an absent avatar)
+ * has no save, download, or share path in a room.
+ */
+@Composable
+internal fun SaveParticipantPhotoDialog(
+    username: String,
+    avatar: String?,
+    onDismiss: () -> Unit,
+    avatarUrl: String? = null,
+    avatarKind: String? = null,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val (serverUrl) =
+        rememberPreference(
+            ListenTogetherServerUrlKey,
+            ListenTogetherServers.defaultServerUrl,
+        )
+    val savedMessage = stringResource(R.string.profile_photo_saved_gallery)
+    val failedMessage = stringResource(R.string.profile_photo_save_failed)
+    if (!RoomAvatar.isCustomParticipantPhoto(avatar, avatarUrl, avatarKind)) return
+    DefaultDialog(
+        onDismiss = onDismiss,
+        title = {
+            Text(
+                text = username,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        buttons = {
+            PagaskaTextButton(onClick = onDismiss) {
+                Text(stringResource(android.R.string.cancel))
+            }
+            PagaskaTextButton(
+                onClick = {
+                    scope.launch {
+                        val saved =
+                            withContext(Dispatchers.IO) {
+                                RoomAvatar.saveParticipantPhotoToGallery(
+                                    context = context,
+                                    baseUrl = serverUrl,
+                                    avatar = avatar,
+                                    avatarUrl = avatarUrl,
+                                    avatarKind = avatarKind,
+                                    username = username,
+                                )
+                            }
+                        Toast
+                            .makeText(
+                                context,
+                                if (saved) savedMessage else failedMessage,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        onDismiss()
+                    }
+                },
+            ) {
+                Text(
+                    text = stringResource(R.string.listen_together_save_photo),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            ParticipantAvatar(
+                username = username,
+                avatar = avatar,
+                size = 72.dp,
+                avatarUrl = avatarUrl,
+                avatarKind = avatarKind,
+            )
         }
     }
 }
@@ -811,33 +1198,14 @@ private fun UserAvatar(
         Box(
             contentAlignment = Alignment.Center,
         ) {
-            Surface(
-                modifier = Modifier.size(56.dp),
-                shape = CircleShape,
-                color =
-                    when {
-                        user.isHost -> MaterialTheme.colorScheme.primary
-                        isCurrentUser -> MaterialTheme.colorScheme.secondary
-                        else -> MaterialTheme.colorScheme.surfaceVariant
-                    },
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    Text(
-                        text = user.username.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color =
-                            when {
-                                user.isHost -> MaterialTheme.colorScheme.onPrimary
-                                isCurrentUser -> MaterialTheme.colorScheme.onSecondary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                    )
-                }
-            }
+            ParticipantAvatar(
+                username = user.username,
+                avatar = user.avatar,
+                size = 56.dp,
+                isCurrentUser = isCurrentUser,
+                avatarUrl = user.avatarUrl,
+                avatarKind = user.avatarKind,
+            )
 
             if (user.isHost || isCurrentUser) {
                 Surface(
@@ -928,23 +1296,13 @@ private fun PendingJoinRequestsSection(
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
                 ) {
-                    Surface(
-                        modifier = Modifier.size(40.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondary,
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            Text(
-                                text = request.username.take(1).uppercase(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondary,
-                            )
-                        }
-                    }
+                    ParticipantAvatar(
+                        username = request.username,
+                        avatar = request.avatar,
+                        size = 40.dp,
+                        avatarUrl = request.avatarUrl,
+                        avatarKind = request.avatarKind,
+                    )
                     Spacer(Modifier.width(12.dp))
                     Text(
                         text = request.username,
@@ -1105,6 +1463,7 @@ private fun JoinCreateRoomSection(
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
+                supportingText = { Text(stringResource(R.string.listen_together_username_desc)) },
                 colors =
                     OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = neoPrimaryTextColor(),
@@ -1327,6 +1686,9 @@ private fun SettingsLinkCard(onClick: () -> Unit) {
 @Composable
 private fun UserActionDialog(
     username: String,
+    // Non-null only when this participant has a custom photo; the
+    // default logo gets no save action in this menu either.
+    onSavePhoto: (() -> Unit)?,
     onKick: () -> Unit,
     onPermanentKick: () -> Unit,
     onTransferOwnership: () -> Unit,
@@ -1355,7 +1717,7 @@ private fun UserActionDialog(
             }
         },
         buttons = {
-            TextButton(onClick = onDismiss) {
+            PagaskaTextButton(onClick = onDismiss) {
                 Text(stringResource(android.R.string.cancel))
             }
         },
@@ -1363,6 +1725,38 @@ private fun UserActionDialog(
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (onSavePhoto != null) {
+                Surface(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onSavePhoto()
+                                onDismiss()
+                            },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(16.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.download),
+                            contentDescription = null,
+                            tint = neoPrimaryTextColor(),
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text(
+                            text = stringResource(R.string.listen_together_save_photo),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+
             // Kick button
             Surface(
                 modifier =

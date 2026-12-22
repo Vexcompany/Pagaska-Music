@@ -48,7 +48,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,6 +83,7 @@ import com.metrolist.music.LocalDatabase
 import com.metrolist.music.R
 import com.metrolist.music.db.entities.RecognitionHistory
 import com.metrolist.music.ui.component.IconButton
+import com.metrolist.music.ui.component.PagaskaOutlinedButton
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.SearchRoutes
 import com.metrolist.shazamkit.models.RecognitionResult
@@ -414,7 +414,7 @@ private fun ListeningState(onCancel: () -> Unit) {
             color = neoPrimaryTextColor(),
         )
 
-        OutlinedButton(onClick = onCancel) {
+        PagaskaOutlinedButton(onClick = onCancel) {
             Text(stringResource(R.string.cancel))
         }
     }
@@ -580,7 +580,7 @@ private fun SuccessState(
             }
 
             // Close button - Material 3 Expressive outlined style
-            OutlinedButton(
+            PagaskaOutlinedButton(
                 onClick = onClose,
                 modifier = Modifier.fillMaxWidth(),
             ) {

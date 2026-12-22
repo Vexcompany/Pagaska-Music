@@ -70,7 +70,6 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -176,6 +175,7 @@ import com.metrolist.music.ui.component.LocalBottomSheetPageState
 import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.ui.component.Lyrics
 import com.metrolist.music.ui.component.LyricsUnavailableSticker
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.PlayerSliderTrack
 import com.metrolist.music.ui.component.ResizableIconButton
 import com.metrolist.music.ui.component.SquigglySlider
@@ -657,7 +657,7 @@ fun BottomSheetPlayer(
             },
             title = { Text(stringResource(R.string.sleep_timer)) },
             confirmButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showSleepTimerDialog = false
                         playerConnection.service.sleepTimer?.start(
@@ -671,7 +671,7 @@ fun BottomSheetPlayer(
                 }
             },
             dismissButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showSleepTimerDialog = false },
                 ) {
                     Text(stringResource(android.R.string.cancel))

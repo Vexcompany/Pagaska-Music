@@ -33,7 +33,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -93,6 +92,7 @@ import com.metrolist.music.ui.component.Material3MenuGroup
 import com.metrolist.music.ui.component.Material3MenuItemData
 import com.metrolist.music.ui.component.NewAction
 import com.metrolist.music.ui.component.NewActionGrid
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.SongListItem
 import com.metrolist.music.ui.component.TextFieldDialog
 import com.metrolist.music.ui.utils.ShowMediaInfo
@@ -137,6 +137,12 @@ fun SongMenu(
     )
 
     val isPinned by database.speedDialDao.isPinned(song.id).collectAsStateWithLifecycle(initialValue = false)
+
+    // Personal "You xN" play count from the local playCount table.
+    // One light query when this menu opens, never per list row.
+    val lifetimePlayCount by database
+        .getLifetimePlayCountOrZero(song.id)
+        .collectAsStateWithLifecycle(initialValue = 0)
 
     // Podcast subscription state for episodes
     val podcastEntity by produceState<PodcastEntity?>(initialValue = null, song) {
@@ -300,13 +306,14 @@ fun SongMenu(
             },
             title = { Text(stringResource(R.string.delete_uploaded_song)) },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showDeleteUploadedDialog = false },
                     enabled = !isDeleting,
                 ) {
                     Text(stringResource(R.string.cancel))
                 }
-                TextButton(
+                PagaskaTextButton(
+                    destructive = true,
                     onClick = {
                         val entityId = song.song.uploadEntityId
                         if (entityId == null) {
@@ -317,7 +324,7 @@ fun SongMenu(
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             showDeleteUploadedDialog = false
-                            return@TextButton
+                            return@PagaskaTextButton
                         }
                         isDeleting = true
                         coroutineScope.launch(Dispatchers.IO) {
@@ -510,6 +517,28 @@ fun SongMenu(
                 bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
             ),
     ) {
+        if (lifetimePlayCount > 0) {
+            item {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.repeat),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.size(10.dp))
+                    Text(
+                        text = stringResource(R.string.you_played_this_times, lifetimePlayCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         item {
             NewActionGrid(
                 actions =
