@@ -687,7 +687,7 @@
     <string name="listen_together_joined_room">Joined room: %1$s</string>
     <string name="listen_together_share_room">Share room</string>
     <string name="listen_together_share_room_text">Join my Pagaska Music Listen Together room: %1$s</string>
-    <string name="listen_together_avatar_note">Profile photos come from each participant's Pagaska Listen Together profile. The server photo copy expires after 7 days. The Pagaska logo means that participant has not set a custom photo, or their photo was not accepted for rooms.</string>
+    <string name="listen_together_avatar_note">Profile photos come from each participant\'s Pagaska Listen Together profile. The server photo copy expires after 7 days. The Pagaska logo means that participant has not set a custom photo, or their photo was not accepted for rooms.</string>
     <string name="listen_together_save_photo">Save photo to gallery</string>
     <string name="listen_together_suggestion_approved">Your suggestion was added to the queue: %1$s</string>
     <string name="listen_together_suggestion_rejected">Your suggestion was declined by the host.</string>
