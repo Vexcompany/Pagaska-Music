@@ -78,7 +78,7 @@ object RoomAvatar {
     private const val MAX_BASE64_LENGTH = 32 * 1024
 
     /** Whole avatar field; anything longer is not one of our avatars. */
-    const val MAX_ENCODED_LENGTH = DATA_URL_PREFIX.length + MAX_BASE64_LENGTH
+    const val MAX_ENCODED_LENGTH = 23 + MAX_BASE64_LENGTH
 
     /** Decoded JPEG bytes accepted from another participant. */
     private const val MAX_DECODED_BYTES = 32 * 1024
