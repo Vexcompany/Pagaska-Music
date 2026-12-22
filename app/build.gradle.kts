@@ -456,16 +456,17 @@ val decodePagaskaBase64Res = tasks.register<DecodePagaskaBase64ResTask>("decodeP
 android {
     sourceSets {
         getByName("main") {
-            res.srcDir(decodePagaskaBase64Res)
+            // Plain File, not the task Provider: AGP 9 rejects Provider
+            // instances in the Android SourceSet API ("You cannot add
+            // Provider instances to the Android SourceSet API"). The task
+            // dependency is carried explicitly by the configureEach below.
+            res.srcDir(file("build/generated/pagaskaBase64Res"))
         }
     }
 }
 
 tasks.configureEach {
-    if (name == "preBuild" ||
-        (name.startsWith("merge") && name.endsWith("Resources")) ||
-        (name.startsWith("process") && name.endsWith("Resources"))
-    ) {
+    if (name == "preBuild" || name.endsWith("Resources")) {
         dependsOn(decodePagaskaBase64Res)
     }
 }
