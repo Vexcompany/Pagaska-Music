@@ -100,7 +100,7 @@ object RoomAvatar {
 
     /** Strict server avatar path: `/avatars/<id>/<hash>.jpg`. */
     private val AVATAR_PATH_REGEX =
-        Regex("^/avatars/[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,128}\.jpg$")
+        Regex("^/avatars/[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,128}\\.jpg$")
 
     /** `avatar_kind` values that mean the default Pagaska logo. */
     private val LOGO_KINDS =

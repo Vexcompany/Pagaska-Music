@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.edit
+import com.metrolist.music.App
 import com.metrolist.music.MainActivity
 import com.metrolist.music.R
 import com.metrolist.music.constants.MemoryLastNotifiedDayKey
@@ -215,7 +216,10 @@ object MemoryTimeMachine {
         val today = LocalDate.now()
         if (preferences[MemoryLastNotifiedDayKey] == today.toEpochDay()) return
 
-        val database = MusicDatabase.newInstance(context)
+        // MusicDatabase is a Hilt singleton held by App; there is no
+        // newInstance factory. Reuse that instance instead of opening a
+        // second Room database from the receiver.
+        val database = (context.applicationContext as? App)?.database ?: return
         val memory = runCatching { findMemory(database, today) }.getOrNull() ?: return
 
         // Mark before posting: even if posting fails below, today is done.

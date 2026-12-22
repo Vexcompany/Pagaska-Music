@@ -157,22 +157,26 @@ class LockScreenActivity : ComponentActivity() {
                     ) {
                         CircularProgressIndicator(color = Color.White)
                     }
-                    return@setContent
-                }
-                CompositionLocalProvider(
-                    LocalPlayerConnection provides connection,
-                    LocalDatabase provides database,
-                ) {
-                    LockScreenContent(
-                        playerConnection = connection,
-                        // runCatching mirrors MainActivity: PlayerConnection.player
-                        // can throw while the player is not initialised yet.
-                        positionProvider = {
-                            runCatching { connection.player.currentPosition }
-                                .getOrNull() ?: 0L
-                        },
-                        onSwipeUp = { unlock() },
-                    )
+                } else {
+                    // No return@setContent here: the compiler rejects a
+                    // labeled return crossing the MetrolistTheme lambda
+                    // ('return' is prohibited here, build #93), so the
+                    // placeholder/content split is a plain if/else.
+                    CompositionLocalProvider(
+                        LocalPlayerConnection provides connection,
+                        LocalDatabase provides database,
+                    ) {
+                        LockScreenContent(
+                            playerConnection = connection,
+                            // runCatching mirrors MainActivity: PlayerConnection.player
+                            // can throw while the player is not initialised yet.
+                            positionProvider = {
+                                runCatching { connection.player.currentPosition }
+                                    .getOrNull() ?: 0L
+                            },
+                            onSwipeUp = { unlock() },
+                        )
+                    }
                 }
             }
         }
