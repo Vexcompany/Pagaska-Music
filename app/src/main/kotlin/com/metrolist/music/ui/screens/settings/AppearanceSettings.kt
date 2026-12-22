@@ -36,7 +36,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -115,6 +114,7 @@ import com.metrolist.music.ui.component.EnumDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.PlayerSliderTrack
 import com.metrolist.music.ui.component.SquigglySlider
 import com.metrolist.music.ui.component.WavySlider
@@ -130,6 +130,7 @@ import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -462,7 +463,7 @@ fun AppearanceSettings(
                 showLyricsTextSizeDialog = false
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         tempTextSize = 24f
                     },
@@ -472,7 +473,7 @@ fun AppearanceSettings(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         tempTextSize = lyricsTextSize
                         showLyricsTextSizeDialog = false
@@ -480,7 +481,7 @@ fun AppearanceSettings(
                 ) {
                     Text(stringResource(android.R.string.cancel))
                 }
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         onLyricsTextSizeChange(tempTextSize)
                         showLyricsTextSizeDialog = false
@@ -525,7 +526,7 @@ fun AppearanceSettings(
                 showLyricsLineSpacingDialog = false
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         tempLineSpacing = 1.3f
                     },
@@ -535,7 +536,7 @@ fun AppearanceSettings(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         tempLineSpacing = lyricsLineSpacing
                         showLyricsLineSpacingDialog = false
@@ -543,7 +544,7 @@ fun AppearanceSettings(
                 ) {
                     Text(stringResource(android.R.string.cancel))
                 }
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         onLyricsLineSpacingChange(tempLineSpacing)
                         showLyricsLineSpacingDialog = false
@@ -719,12 +720,12 @@ fun AppearanceSettings(
         DefaultDialog(
             onDismiss = { showRestartDialog = false },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showRestartDialog = false },
                 ) {
                     Text(text = stringResource(android.R.string.cancel))
                 }
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRestartDialog = false
                         val intent =
@@ -758,7 +759,7 @@ fun AppearanceSettings(
         DefaultDialog(
             onDismiss = { showDensityScaleDialog = false },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showDensityScaleDialog = false },
                 ) {
                     Text(text = stringResource(android.R.string.cancel))
@@ -782,7 +783,7 @@ fun AppearanceSettings(
                             style = MaterialTheme.typography.bodyLarge,
                             color =
                                 if (densityScale == scale.value) {
-                                    MaterialTheme.colorScheme.primary
+                                    neoPrimaryTextColor()
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
@@ -796,7 +797,7 @@ fun AppearanceSettings(
     if (showSliderOptionDialog) {
         DefaultDialog(
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showSliderOptionDialog = false },
                 ) {
                     Text(text = stringResource(android.R.string.cancel))
@@ -1447,7 +1448,7 @@ fun AppearanceSettings(
                     showSensitivityDialog = false
                 },
                 buttons = {
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             tempSensitivity = 0.73f
                         },
@@ -1457,7 +1458,7 @@ fun AppearanceSettings(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             tempSensitivity = swipeSensitivity
                             showSensitivityDialog = false
@@ -1465,7 +1466,7 @@ fun AppearanceSettings(
                     ) {
                         Text(stringResource(android.R.string.cancel))
                     }
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             onSwipeSensitivityChange(tempSensitivity)
                             showSensitivityDialog = false
@@ -2005,10 +2006,10 @@ fun AppearanceSettings(
                 onDismiss = { showExperimentalLyricsBetaDialog = false },
                 title = { Text(stringResource(R.string.experimental_lyrics_beta_title)) },
                 buttons = {
-                    TextButton(onClick = { showExperimentalLyricsBetaDialog = false }) {
+                    PagaskaTextButton(onClick = { showExperimentalLyricsBetaDialog = false }) {
                         Text(stringResource(R.string.cancel))
                     }
-                    TextButton(onClick = {
+                    PagaskaTextButton(onClick = {
                         showExperimentalLyricsBetaDialog = false
                         onExperimentalLyricsChange(true)
                     }) {
@@ -2032,7 +2033,7 @@ fun AppearanceSettings(
                         "TOP_CENTER" to "Tengah atas",
                         "TOP_RIGHT" to "Kanan atas",
                     ).forEach { (value, label) ->
-                        androidx.compose.material3.TextButton(
+                        PagaskaTextButton(
                             onClick = {
                                 onPagaskaIslandPositionChange(value)
                                 showPagaskaIslandPositionDialog = false
@@ -2042,7 +2043,7 @@ fun AppearanceSettings(
                             Text(
                                 text = label,
                                 color = if (pagaskaIslandPosition == value) {
-                                    MaterialTheme.colorScheme.primary
+                                    neoPrimaryTextColor()
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
@@ -2052,7 +2053,7 @@ fun AppearanceSettings(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPagaskaIslandPositionDialog = false }) {
+                PagaskaTextButton(onClick = { showPagaskaIslandPositionDialog = false }) {
                     Text(stringResource(android.R.string.ok))
                 }
             },

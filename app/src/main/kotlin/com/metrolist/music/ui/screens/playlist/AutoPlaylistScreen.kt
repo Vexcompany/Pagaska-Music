@@ -44,7 +44,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -87,6 +86,7 @@ import androidx.compose.ui.util.fastForEachReversed
 import androidx.compose.ui.util.fastSumBy
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.metrolist.music.ui.component.PagaskaTextButton
 import timber.log.Timber
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadRequest
@@ -414,13 +414,13 @@ fun AutoPlaylistScreen(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showRemoveDownloadDialog = false },
                 ) {
                     Text(text = stringResource(android.R.string.cancel))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                         songs!!.forEach { song ->
@@ -457,7 +457,7 @@ fun AutoPlaylistScreen(
             },
             title = { Text(stringResource(R.string.uploading)) },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         if (isUploading) {
                             uploadJob?.cancel()

@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.metrolist.music.R
 import com.metrolist.music.ui.theme.neoSwitchColors
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @Composable
 @Deprecated("Use Material3SettingsGroup instead :)")
@@ -75,7 +76,7 @@ fun PreferenceEntry(
                 Text(
                     text = description,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.secondary,
+                    color = neoSecondaryTextColor(),
                 )
             }
 

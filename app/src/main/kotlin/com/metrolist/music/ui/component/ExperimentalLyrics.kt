@@ -129,6 +129,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 private const val LYRICS_ANCHOR_RATIO = 0.35f
 private val LYRICS_ITEM_FALLBACK_HEIGHT_DP = 68.dp
@@ -222,11 +223,16 @@ fun ExperimentalLyrics(
     val lines by lyricsViewModel.lines.collectAsStateWithLifecycle()
     val mergedLyricsList by lyricsViewModel.mergedLyricsList.collectAsStateWithLifecycle()
 
-    LaunchedEffect(lyrics, enabledLanguages, romanizeCyrillicByLine, showIntervalIndicator) {
-        lyricsViewModel.processLyrics(lyrics, enabledLanguages, romanizeCyrillicByLine, showIntervalIndicator)
+    val durationMs = (mediaMetadata?.duration ?: 0) * 1000L
+    LaunchedEffect(lyrics, enabledLanguages, romanizeCyrillicByLine, showIntervalIndicator, durationMs) {
+        lyricsViewModel.processLyrics(lyrics, enabledLanguages, romanizeCyrillicByLine, showIntervalIndicator, durationMs)
     }
 
-    val isSynced = remember(lyrics) { lyricsTextLooksSynced(lyrics) }
+    // Estimated timing (plain YouTube Music lyrics) also drives the
+    // active line + auto-scroll, marked isEstimated on the entries.
+    val isSynced = remember(lyrics, lines) {
+        lyricsTextLooksSynced(lyrics) || lines.any { it.isEstimated }
+    }
     val hasWordTimings = remember(lines) { lines.any { it.words?.isNotEmpty() == true } }
 
     DisposableEffect(Unit) {
@@ -296,7 +302,7 @@ fun ExperimentalLyrics(
     }
 
     val expressiveAccent = when (playerBackground) {
-        PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.primary
+        PlayerBackgroundStyle.DEFAULT -> neoPrimaryTextColor()
         PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT -> Color.White
     }
 

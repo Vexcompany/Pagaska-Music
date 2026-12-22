@@ -25,7 +25,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +54,7 @@ import com.metrolist.music.constants.EnableSongCacheKey
 import com.metrolist.music.constants.MaxImageCacheSizeKey
 import com.metrolist.music.constants.MaxSongCacheSizeKey
 import com.metrolist.music.extensions.tryOrNull
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.utils.SongCacheConfig
 import com.metrolist.music.ui.component.ActionPromptDialog
@@ -276,7 +276,8 @@ fun StorageSettings(
                 )
             },
             confirmButton = {
-                TextButton(
+                PagaskaTextButton(
+                    destructive = true,
                     onClick = {
                         onConfirmAction()
                         showCacheWarningDialog = false
@@ -289,7 +290,7 @@ fun StorageSettings(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCacheWarningDialog = false }) {
+                PagaskaTextButton(onClick = { showCacheWarningDialog = false }) {
                     Text(stringResource(id = android.R.string.cancel))
                 }
             },

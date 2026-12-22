@@ -48,7 +48,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,6 +83,7 @@ import com.metrolist.music.LocalDatabase
 import com.metrolist.music.R
 import com.metrolist.music.db.entities.RecognitionHistory
 import com.metrolist.music.ui.component.IconButton
+import com.metrolist.music.ui.component.PagaskaOutlinedButton
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.SearchRoutes
 import com.metrolist.shazamkit.models.RecognitionResult
@@ -91,6 +91,7 @@ import com.metrolist.shazamkit.models.RecognitionStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -410,10 +411,10 @@ private fun ListeningState(onCancel: () -> Unit) {
         Text(
             text = stringResource(R.string.listening),
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = neoPrimaryTextColor(),
         )
 
-        OutlinedButton(onClick = onCancel) {
+        PagaskaOutlinedButton(onClick = onCancel) {
             Text(stringResource(R.string.cancel))
         }
     }
@@ -466,7 +467,7 @@ private fun ProcessingState() {
                 painter = painterResource(R.drawable.music_note),
                 contentDescription = null,
                 modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = neoPrimaryTextColor(),
             )
         }
 
@@ -579,7 +580,7 @@ private fun SuccessState(
             }
 
             // Close button - Material 3 Expressive outlined style
-            OutlinedButton(
+            PagaskaOutlinedButton(
                 onClick = onClose,
                 modifier = Modifier.fillMaxWidth(),
             ) {

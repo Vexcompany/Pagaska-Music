@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,8 +57,10 @@ import com.metrolist.music.constants.TranslateModeKey
 import com.metrolist.music.ui.component.EnumDialog
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.TextFieldDialog
 import com.metrolist.music.utils.rememberPreference
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -175,7 +176,7 @@ fun AiSettings(navController: NavController) {
         AlertDialog(
             onDismissRequest = { showProviderHelpDialog = false },
             confirmButton = {
-                TextButton(onClick = { showProviderHelpDialog = false }) {
+                PagaskaTextButton(onClick = { showProviderHelpDialog = false }) {
                     Text(stringResource(android.R.string.ok))
                 }
             },
@@ -185,7 +186,7 @@ fun AiSettings(navController: NavController) {
                 Column {
                     providerHelpText.forEach { (provider, help) ->
                         if (help.isNotEmpty()) {
-                            val primaryColor = MaterialTheme.colorScheme.primary
+                            val primaryColor = neoPrimaryTextColor()
                             val annotatedString =
                                 buildAnnotatedString {
                                     append("$provider: ")
@@ -242,7 +243,7 @@ fun AiSettings(navController: NavController) {
         AlertDialog(
             onDismissRequest = { showTranslateModeHelpDialog = false },
             confirmButton = {
-                TextButton(onClick = { showTranslateModeHelpDialog = false }) {
+                PagaskaTextButton(onClick = { showTranslateModeHelpDialog = false }) {
                     Text(stringResource(android.R.string.ok))
                 }
             },
@@ -452,7 +453,7 @@ fun AiSettings(navController: NavController) {
                                 .padding(top = 8.dp),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(
+                        PagaskaTextButton(
                             onClick = {
                                 aiSystemPrompt = ""
                                 showSystemPromptDialog = false

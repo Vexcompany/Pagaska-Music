@@ -48,6 +48,7 @@ class MetrolistWidgetManager @Inject constructor(
     private var cachedArtworkUri: String? = null
     private var cachedAlbumArt: Bitmap? = null
     private var cachedCircularAlbumArt: Bitmap? = null
+    private var cachedBlurredArt: Bitmap? = null
 
     suspend fun updateWidgets(
         title: String,
@@ -63,17 +64,21 @@ class MetrolistWidgetManager @Inject constructor(
         // Use cached album art if URI hasn't changed, otherwise load new one
         val albumArt: Bitmap?
         val circularAlbumArt: Bitmap?
+        val blurredArt: Bitmap?
         
         if (artworkUri != null && artworkUri == cachedArtworkUri && cachedAlbumArt != null) {
             albumArt = cachedAlbumArt
             circularAlbumArt = cachedCircularAlbumArt
+            blurredArt = cachedBlurredArt
         } else {
             albumArt = artworkUri?.let { loadAlbumArt(it, 300) }
             circularAlbumArt = albumArt?.let { getCircularBitmap(it) }
+            blurredArt = albumArt?.let { blurredWidgetBackground(it) }
             // Update cache
             cachedArtworkUri = artworkUri
             cachedAlbumArt = albumArt
             cachedCircularAlbumArt = circularAlbumArt
+            cachedBlurredArt = blurredArt
         }
 
         // Update main music player widgets
@@ -87,6 +92,7 @@ class MetrolistWidgetManager @Inject constructor(
                     title,
                     artist,
                     albumArt,
+                    blurredArt,
                     isPlaying,
                     isLiked,
                     duration,
@@ -126,6 +132,7 @@ class MetrolistWidgetManager @Inject constructor(
         title: String,
         artist: String,
         albumArt: Bitmap?,
+        blurredArt: Bitmap?,
         isPlaying: Boolean,
         isLiked: Boolean,
         duration: Long,
@@ -149,7 +156,7 @@ class MetrolistWidgetManager @Inject constructor(
             }
             else -> {
                 // Full layout
-                createRemoteViews(title, artist, albumArt, isPlaying, isLiked, duration, currentPosition)
+                createRemoteViews(title, artist, albumArt, blurredArt, isPlaying, isLiked, duration, currentPosition)
             }
         }
     }
@@ -158,6 +165,7 @@ class MetrolistWidgetManager @Inject constructor(
         title: String,
         artist: String,
         albumArt: Bitmap?,
+        blurredArt: Bitmap?,
         isPlaying: Boolean,
         isLiked: Boolean,
         duration: Long = 0,
@@ -169,12 +177,15 @@ class MetrolistWidgetManager @Inject constructor(
         views.setTextViewText(R.id.widget_song_title, title)
         views.setTextViewText(R.id.widget_artist_name, artist)
 
-        // Full player uses edge-to-edge artwork; the outer widget frame supplies the hard Neo-Brutalist border.
-        // Keep rounded/circular processing limited to compact and turntable variants.
+        // Blurred cover colours under the panel scrim; sharp cover stays a
+        // bordered thumbnail so text never sits on raw artwork.
+        if (blurredArt != null) {
+            views.setImageViewBitmap(R.id.widget_bg_art, blurredArt)
+        }
         if (albumArt != null) {
-            views.setImageViewBitmap(R.id.widget_album_art, albumArt)
+            views.setImageViewBitmap(R.id.widget_album_art, getRoundedCornerBitmap(albumArt, 24f))
         } else {
-            views.setImageViewBitmap(R.id.widget_album_art, getRoundedDefaultIcon(0f))
+            views.setImageViewBitmap(R.id.widget_album_art, getRoundedDefaultIcon(24f))
         }
 
         // Set play/pause icon
@@ -197,6 +208,8 @@ class MetrolistWidgetManager @Inject constructor(
         views.setOnClickPendingIntent(R.id.widget_album_art, getOpenAppIntent())
         views.setOnClickPendingIntent(R.id.widget_play_pause_container, getPlayPauseIntent())
         views.setOnClickPendingIntent(R.id.widget_like_button, getLikeIntent())
+        views.setOnClickPendingIntent(R.id.widget_prev_container, getPreviousIntent())
+        views.setOnClickPendingIntent(R.id.widget_next_container, getNextIntent())
 
         return views
     }
@@ -409,6 +422,30 @@ class MetrolistWidgetManager @Inject constructor(
         return PendingIntent.getBroadcast(
             context,
             2,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun getPreviousIntent(): PendingIntent {
+        val intent = Intent(context, MusicWidgetReceiver::class.java).apply {
+            action = MusicWidgetReceiver.ACTION_PREVIOUS
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            6,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun getNextIntent(): PendingIntent {
+        val intent = Intent(context, MusicWidgetReceiver::class.java).apply {
+            action = MusicWidgetReceiver.ACTION_NEXT
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            7,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

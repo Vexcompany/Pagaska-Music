@@ -24,7 +24,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,7 +63,9 @@ import com.metrolist.music.ui.component.Material3MenuGroup
 import com.metrolist.music.ui.component.Material3MenuItemData
 import com.metrolist.music.ui.component.NewAction
 import com.metrolist.music.ui.component.NewActionGrid
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.PlaylistListItem
+import com.metrolist.music.ui.component.deletePlaylistCover
 import com.metrolist.music.ui.component.TextFieldDialog
 import com.metrolist.music.ui.menu.ExportDialog
 import com.metrolist.music.utils.PlaylistExporter
@@ -187,7 +188,7 @@ fun PlaylistMenu(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                     },
@@ -195,7 +196,7 @@ fun PlaylistMenu(
                     Text(text = stringResource(android.R.string.cancel))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                         songs.forEach { song ->
@@ -229,7 +230,7 @@ fun PlaylistMenu(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showDeletePlaylistDialog = false
                     },
@@ -237,7 +238,7 @@ fun PlaylistMenu(
                     Text(text = stringResource(android.R.string.cancel))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showDeletePlaylistDialog = false
                         onDismiss()
@@ -250,6 +251,8 @@ fun PlaylistMenu(
                             // Then delete the playlist
                             delete(playlist.playlist)
                         }
+                        // Local custom cover file goes with the playlist.
+                        deletePlaylistCover(context, playlist.id)
 
                         coroutineScope.launch(Dispatchers.IO) {
                             playlist.playlist.browseId?.let { YouTube.deletePlaylist(it) }

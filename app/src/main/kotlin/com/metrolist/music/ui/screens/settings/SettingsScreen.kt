@@ -83,6 +83,12 @@ fun SettingsScreen(
             title = stringResource(R.string.settings_section_ui),
             items = listOf(
                 Material3SettingsItem(
+                    icon = painterResource(R.drawable.star),
+                    title = { Text(stringResource(R.string.top_feature)) },
+                    description = { Text(stringResource(R.string.top_feature_settings_desc)) },
+                    onClick = { navController.navigate("top_feature") }
+                ),
+                Material3SettingsItem(
                     icon = painterResource(R.drawable.palette),
                     title = { Text(stringResource(R.string.appearance)) },
                     onClick = { navController.navigate("settings/appearance") }

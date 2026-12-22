@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +63,7 @@ import com.metrolist.music.ui.component.Material3MenuGroup
 import com.metrolist.music.ui.component.Material3MenuItemData
 import com.metrolist.music.ui.component.NewAction
 import com.metrolist.music.ui.component.NewActionGrid
+import com.metrolist.music.ui.component.PagaskaTextButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -176,7 +176,7 @@ fun SelectionSongMenu(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                     },
@@ -184,7 +184,7 @@ fun SelectionSongMenu(
                     Text(text = stringResource(android.R.string.cancel))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                         songSelection.forEach { song ->
@@ -227,13 +227,14 @@ fun SelectionSongMenu(
             },
             buttons = {
                 if (!isDeleting) {
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = { showDeleteUploadedDialog = false },
                     ) {
                         Text(text = stringResource(android.R.string.cancel))
                     }
 
-                    TextButton(
+                    PagaskaTextButton(
+                        destructive = true,
                         onClick = {
                             totalToDelete = songSelection.size
                             deleteProgress = 0
@@ -739,7 +740,7 @@ fun SelectionMediaMetadataMenu(
                 )
             },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                     },
@@ -747,7 +748,7 @@ fun SelectionMediaMetadataMenu(
                     Text(text = stringResource(android.R.string.cancel))
                 }
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showRemoveDownloadDialog = false
                         songSelection.forEach { song ->

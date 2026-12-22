@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +48,7 @@ import com.metrolist.music.LocalNavController
 import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.R
 import com.metrolist.music.eq.data.SavedEQProfile
+import com.metrolist.music.ui.component.PagaskaTextButton
 import timber.log.Timber
 
 /**
@@ -143,7 +143,7 @@ fun EqScreen(
                 Text(showError ?: "")
             },
             confirmButton = {
-                TextButton(onClick = { showError = null }) {
+                PagaskaTextButton(onClick = { showError = null }) {
                     Text(stringResource(android.R.string.ok))
                 }
             }
@@ -161,7 +161,7 @@ fun EqScreen(
                 Text(stringResource(R.string.error_eq_apply_failed, state.error ?: ""))
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.clearError() }) {
+                PagaskaTextButton(onClick = { viewModel.clearError() }) {
                     Text(stringResource(android.R.string.ok))
                 }
             }
@@ -390,7 +390,7 @@ private fun EQProfileItem(
                 )
             },
             confirmButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         onDelete()
                         showDeleteDialog = false
@@ -400,7 +400,7 @@ private fun EQProfileItem(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
+                PagaskaTextButton(onClick = { showDeleteDialog = false }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             }

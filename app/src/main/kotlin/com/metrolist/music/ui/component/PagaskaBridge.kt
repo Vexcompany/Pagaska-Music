@@ -31,7 +31,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -165,7 +164,7 @@ fun PagaskaBridgeSourceDialog(
         onDismiss = onDismiss,
         title = { Text(stringResource(R.string.pagaska_bridge)) },
         buttons = {
-            TextButton(onClick = onDismiss) {
+            PagaskaTextButton(onClick = onDismiss) {
                 Text(stringResource(android.R.string.cancel))
             }
         },
@@ -355,7 +354,7 @@ fun PlaylistFileImportHost(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         readJob?.cancel()
                         reading = false
@@ -403,7 +402,7 @@ fun PlaylistFileImportHost(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { fileError = null }) {
+                PagaskaTextButton(onClick = { fileError = null }) {
                     Text(stringResource(R.string.pagaska_bridge_close))
                 }
             },

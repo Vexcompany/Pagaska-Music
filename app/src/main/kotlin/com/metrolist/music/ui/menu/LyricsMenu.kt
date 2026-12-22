@@ -40,7 +40,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,6 +73,7 @@ import com.metrolist.music.ui.component.Material3MenuGroup
 import com.metrolist.music.ui.component.Material3MenuItemData
 import com.metrolist.music.ui.component.NewAction
 import com.metrolist.music.ui.component.NewActionGrid
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.component.TextFieldDialog
 import com.metrolist.music.viewmodels.LyricsMenuViewModel
 import com.metrolist.music.constants.OpenRouterApiKey
@@ -89,6 +89,7 @@ import com.metrolist.music.constants.OpenRouterDefaultModel
 import com.metrolist.music.constants.OpenRouterModelKey
 import com.metrolist.music.constants.DeeplFormalityKey
 import com.metrolist.music.utils.rememberPreference
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -187,7 +188,7 @@ fun LyricsMenu(
             },
             title = { Text(stringResource(R.string.search_lyrics)) },
             buttons = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = { showSearchDialog = false },
                 ) {
                     Text(stringResource(android.R.string.cancel))
@@ -195,7 +196,7 @@ fun LyricsMenu(
 
                 Spacer(Modifier.width(8.dp))
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         showSearchDialog = false
                         onDismiss()
@@ -217,7 +218,7 @@ fun LyricsMenu(
 
                 Spacer(Modifier.width(8.dp))
 
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         // Try search regardless of network status indicator
                         // as it might be a false negative
@@ -307,14 +308,14 @@ fun LyricsMenu(
                             Text(
                                 text = result.providerName,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = neoSecondaryTextColor(),
                                 maxLines = 1,
                             )
                             if (result.lyrics.startsWith("[")) {
                                 Icon(
                                     painter = painterResource(R.drawable.sync),
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
+                                    tint = neoSecondaryTextColor(),
                                     modifier =
                                     Modifier
                                         .padding(start = 4.dp)

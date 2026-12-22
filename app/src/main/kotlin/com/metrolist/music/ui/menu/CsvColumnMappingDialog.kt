@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.metrolist.music.R
+import com.metrolist.music.ui.component.PagaskaOutlinedButton
 import com.metrolist.music.utils.BridgeCsvPreview
 import com.metrolist.music.utils.CsvColumnMapping
 import com.metrolist.music.utils.PlaylistImportParser
@@ -218,7 +218,7 @@ fun CsvColumnMappingDialog(
                     .padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                OutlinedButton(onClick = onDismiss) {
+                PagaskaOutlinedButton(onClick = onDismiss) {
                     Text(stringResource(R.string.cancel))
                 }
                 Button(
@@ -264,7 +264,7 @@ private fun ColumnSelector(
                         Text(stringResource(R.string.none), style = MaterialTheme.typography.labelSmall)
                     }
                 } else {
-                    OutlinedButton(
+                    PagaskaOutlinedButton(
                         onClick = { onSelected(-1) },
                         modifier = Modifier.height(36.dp),
                     ) {
@@ -284,7 +284,7 @@ private fun ColumnSelector(
                         )
                     }
                 } else {
-                    OutlinedButton(
+                    PagaskaOutlinedButton(
                         onClick = { onSelected(index) },
                         modifier = Modifier.height(36.dp),
                     ) {

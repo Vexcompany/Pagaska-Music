@@ -95,6 +95,35 @@ val EnablePaxsenixKey = booleanPreferencesKey("enablePaxsenix")
 val EnableLyricsPlus = booleanPreferencesKey("enableLyricsPlus")
 val LyricsLockScreenKey = booleanPreferencesKey("lyricsLockScreen")
 
+/** Lock screen lyrics background choice, persisted by enum name. */
+val LockScreenBackgroundKey = stringPreferencesKey("lockScreenBackground")
+
+/**
+ * User-chosen strength of the dark layer over a photo/wallpaper/cover lock
+ * screen background (0f..0.8f). The renderer never goes below an automatic
+ * floor derived from the image luminance, so bright photos stay readable
+ * even at 0; the slider can only darken further.
+ */
+val LockScreenBackgroundDimKey = floatPreferencesKey("lockScreenBackgroundDim")
+
+enum class LockScreenBackgroundMode {
+    /** Plain near-black, the original lock screen look. */
+    BLACK,
+
+    /**
+     * The phone's own lock screen wallpaper, shown through a transparent
+     * window (FLAG_SHOW_WALLPAPER). No permission needed: the app never
+     * reads the wallpaper image itself.
+     */
+    WALLPAPER,
+
+    /** A photo the user picked, stored locally in filesDir. */
+    PHOTO,
+
+    /** The current song's cover art, blurred. */
+    COVER,
+}
+
 /** One-time flag: stale pre-PR #27 Kugou lyrics rows have been invalidated once. Versioned (V1) so a future invalidation round can add a V2 key. */
 val LyricsCacheInvalidationV1Key = booleanPreferencesKey("lyricsCacheInvalidationV1Done")
 
@@ -282,6 +311,8 @@ val LyricsProviderOrderKey = stringPreferencesKey("lyricsProviderOrder")
 val SimpMusicMigrationDoneKey = booleanPreferencesKey("simpMusicMigrationDone")
 val QueueEditLockKey = booleanPreferencesKey("queueEditLock")
 val ShowWrappedCardKey = booleanPreferencesKey("show_wrapped_card")
+val MemoryNotificationKey = booleanPreferencesKey("memory_notification")
+val MemoryLastNotifiedDayKey = longPreferencesKey("memory_last_notified_day")
 val WrappedSeenKey = booleanPreferencesKey("wrapped_seen")
 val LastSeenVersionKey = stringPreferencesKey("lastSeenVersion")
 val RandomizeHomeOrderKey = booleanPreferencesKey("randomizeHomeOrder")

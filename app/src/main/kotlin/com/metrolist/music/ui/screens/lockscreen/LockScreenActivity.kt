@@ -23,9 +23,14 @@
  * - Finishes on USER_PRESENT / SCREEN_ON-unlocked via LockScreenReceiver
  *   -> LockScreenLauncher.maybeHide().
  *
- * Styling is deliberately plain dark (L4): hardcoded dark surfaces, no
- * Neo Brutalism tokens — PR #25 is now merged, aligning this screen
- * with Neo Brutalism is a follow-up.
+ * Background is customisable (20 Dec 2026): plain black, the phone's
+ * own wallpaper through a transparent window, a user photo, or blurred
+ * cover art (see LockScreenBackground.kt). WALLPAPER mode sets
+ * FLAG_SHOW_WALLPAPER and a transparent window background so the system
+ * lock screen wallpaper shows through — the app never reads the
+ * wallpaper image, so no storage/media permission is involved. Content
+ * is wrapped in MetrolistTheme(darkTheme = true) so lyric text stays
+ * cream and readable over any background, whatever the app theme is.
  */
 
 package com.metrolist.music.ui.screens.lockscreen
@@ -37,7 +42,10 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Build
 import android.os.Bundle
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
 import android.os.IBinder
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -54,6 +62,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.metrolist.music.LocalDatabase
+import com.metrolist.music.constants.LockScreenBackgroundKey
+import com.metrolist.music.constants.LockScreenBackgroundMode
+import com.metrolist.music.extensions.toEnum
+import com.metrolist.music.ui.theme.MetrolistTheme
+import com.metrolist.music.utils.dataStore
+import com.metrolist.music.utils.get
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.playback.MusicService
@@ -103,37 +117,67 @@ class LockScreenActivity : ComponentActivity() {
         setShowWhenLocked(true)
         setTurnScreenOn(false)
 
+        // Wallpaper background: transparent window + FLAG_SHOW_WALLPAPER
+        // lets the system lock screen wallpaper show through. Reading the
+        // preference here (runBlocking DataStore get, same pattern as
+        // MusicService) because the window flags must be set before
+        // setContent. Any failure falls back to the plain dark window.
+        val backgroundMode =
+            runCatching {
+                dataStore[LockScreenBackgroundKey]
+                    .toEnum(LockScreenBackgroundMode.BLACK)
+            }.getOrDefault(LockScreenBackgroundMode.BLACK)
+        if (backgroundMode == LockScreenBackgroundMode.WALLPAPER) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+        }
+
         LockScreenLauncher.setActivity(this)
 
         setContent {
-            val connection = playerConnectionSnapshot
-            if (connection == null) {
-                // Service not bound yet (brief): plain dark placeholder so
-                // the screen never flashes the app theme. LockScreenContent
-                // is only composed once the connection exists, which also
-                // keeps its collectAsState() calls unconditional.
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize().background(Color(0xFF121212)),
-                ) {
-                    CircularProgressIndicator(color = Color.White)
+            MetrolistTheme(darkTheme = true) {
+                val connection = playerConnectionSnapshot
+                if (connection == null) {
+                    // Service not bound yet (brief): plain dark placeholder so
+                    // the screen never flashes the app theme. LockScreenContent
+                    // is only composed once the connection exists, which also
+                    // keeps its collectAsState() calls unconditional.
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    if (backgroundMode == LockScreenBackgroundMode.WALLPAPER) {
+                                        Color.Transparent
+                                    } else {
+                                        Color(0xFF121212)
+                                    },
+                                ),
+                    ) {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                } else {
+                    // No return@setContent here: the compiler rejects a
+                    // labeled return crossing the MetrolistTheme lambda
+                    // ('return' is prohibited here, build #93), so the
+                    // placeholder/content split is a plain if/else.
+                    CompositionLocalProvider(
+                        LocalPlayerConnection provides connection,
+                        LocalDatabase provides database,
+                    ) {
+                        LockScreenContent(
+                            playerConnection = connection,
+                            // runCatching mirrors MainActivity: PlayerConnection.player
+                            // can throw while the player is not initialised yet.
+                            positionProvider = {
+                                runCatching { connection.player.currentPosition }
+                                    .getOrNull() ?: 0L
+                            },
+                            onSwipeUp = { unlock() },
+                        )
+                    }
                 }
-                return@setContent
-            }
-            CompositionLocalProvider(
-                LocalPlayerConnection provides connection,
-                LocalDatabase provides database,
-            ) {
-                LockScreenContent(
-                    playerConnection = connection,
-                    // runCatching mirrors MainActivity: PlayerConnection.player
-                    // can throw while the player is not initialised yet.
-                    positionProvider = {
-                        runCatching { connection.player.currentPosition }
-                            .getOrNull() ?: 0L
-                    },
-                    onSwipeUp = { unlock() },
-                )
             }
         }
     }

@@ -44,13 +44,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -89,14 +87,20 @@ import com.metrolist.music.listentogether.ListenTogetherServers
 import com.metrolist.music.listentogether.LogEntry
 import com.metrolist.music.listentogether.LogLevel
 import com.metrolist.music.listentogether.RoomRole
+import com.metrolist.music.profile.LocalProfile
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.IntegrationCard
 import com.metrolist.music.ui.component.IntegrationCardItem
+import com.metrolist.music.ui.component.PagaskaTextButton
+import com.metrolist.music.ui.component.PrivacyConsentDialog
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.ListenTogetherViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,7 +109,6 @@ fun ListenTogetherSettings(
     viewModel: ListenTogetherViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val cannotEditUsernameInRoomStr = stringResource(R.string.listen_together_cannot_edit_username_in_room)
     val coroutineScope = rememberCoroutineScope()
 
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
@@ -123,7 +126,20 @@ fun ListenTogetherSettings(
     var syncHostVolume by rememberPreference(ListenTogetherSyncVolumeKey, true)
 
     var showServerUrlDialog by rememberSaveable { mutableStateOf(false) }
-    var showUsernameDialog by rememberSaveable { mutableStateOf(false) }
+    // Participant name from the local profile (profile name, or the
+    // stable RYVN#xxxx default); shown instead of an editable
+    // username, because that is the name rooms actually display.
+    var participantName by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        participantName = withContext(Dispatchers.IO) { LocalProfile.participantName(context) }
+    }
+    // Migrate a server address saved by an older version (old server,
+    // wss://…/ws shape) to the Pagaska base URL, visibly, instead of
+    // silently keeping a dead address in the list.
+    LaunchedEffect(serverUrl) {
+        val normalized = ListenTogetherServers.normalizeServerUrl(serverUrl)
+        if (normalized != serverUrl) serverUrl = normalized
+    }
     var showCreateRoomDialog by rememberSaveable { mutableStateOf(false) }
     var showJoinRoomDialog by rememberSaveable { mutableStateOf(false) }
     var showLogsDialog by rememberSaveable { mutableStateOf(false) }
@@ -139,32 +155,79 @@ fun ListenTogetherSettings(
                 }
 
                 is ListenTogetherEvent.JoinApproved -> {
-                    Toast.makeText(context, "Joined room: ${event.roomCode}", Toast.LENGTH_SHORT).show()
+                    Toast
+                        .makeText(
+                            context,
+                            context.getString(R.string.listen_together_joined_room, event.roomCode),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                }
+
+                is ListenTogetherEvent.JoinPending -> {
+                    Toast.makeText(context, R.string.waiting_for_approval, Toast.LENGTH_SHORT).show()
                 }
 
                 is ListenTogetherEvent.JoinRejected -> {
-                    Toast.makeText(context, "Join rejected: ${event.reason}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, event.reason, Toast.LENGTH_SHORT).show()
                 }
 
                 is ListenTogetherEvent.JoinRequestReceived -> {
-                    Toast.makeText(context, "${event.username} wants to join", Toast.LENGTH_SHORT).show()
+                    Toast
+                        .makeText(
+                            context,
+                            context.getString(R.string.listen_together_join_request_notification, event.username),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                 }
 
                 is ListenTogetherEvent.Kicked -> {
-                    Toast.makeText(context, "Kicked: ${event.reason}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, event.reason, Toast.LENGTH_SHORT).show()
                 }
 
                 is ListenTogetherEvent.ConnectionError -> {
-                    Toast.makeText(context, "Connection error: ${event.error}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, event.error, Toast.LENGTH_SHORT).show()
                 }
 
                 is ListenTogetherEvent.ServerError -> {
-                    Toast.makeText(context, "Error: ${event.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, event.message, Toast.LENGTH_SHORT).show()
+                }
+
+                is ListenTogetherEvent.SuggestionApproved -> {
+                    Toast
+                        .makeText(
+                            context,
+                            context.getString(R.string.listen_together_suggestion_approved, event.trackTitle),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                }
+
+                is ListenTogetherEvent.SuggestionRejected -> {
+                    Toast
+                        .makeText(context, R.string.listen_together_suggestion_rejected, Toast.LENGTH_SHORT)
+                        .show()
                 }
 
                 else -> {}
             }
         }
+    }
+
+    // Privacy & Policy consent gates Listen Together; without it
+    // create/join offer the consent dialog instead of the server.
+    var hasPrivacyConsent by remember { mutableStateOf(true) }
+    var showPrivacyConsent by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        hasPrivacyConsent =
+            withContext(Dispatchers.IO) { LocalProfile.hasPrivacyConsent(context) }
+    }
+    if (showPrivacyConsent) {
+        PrivacyConsentDialog(
+            onGranted = {
+                showPrivacyConsent = false
+                hasPrivacyConsent = true
+            },
+            onDeclined = { showPrivacyConsent = false },
+        )
     }
 
     // Dialogs
@@ -177,72 +240,32 @@ fun ListenTogetherSettings(
                 showServerUrlDialog = false
             },
             onUseCustom = { customUrl ->
-                serverUrl = customUrl
+                serverUrl = ListenTogetherServers.normalizeServerUrl(customUrl)
                 showServerUrlDialog = false
             },
             onDismiss = { showServerUrlDialog = false },
         )
     }
 
-    if (showUsernameDialog) {
-        var tempUsername by rememberSaveable(showUsernameDialog) { mutableStateOf(username) }
-
-        DefaultDialog(
-            onDismiss = { showUsernameDialog = false },
-            icon = { Icon(painterResource(R.drawable.person), contentDescription = null) },
-            title = { Text(stringResource(R.string.listen_together_username)) },
-            buttons = {
-                TextButton(onClick = {
-                    username = ""
-                    showUsernameDialog = false
-                }) {
-                    Text(stringResource(R.string.reset))
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(onClick = {
-                    username = tempUsername.trim()
-                    showUsernameDialog = false
-                }) {
-                    Text(stringResource(android.R.string.ok))
-                }
-            },
-        ) {
-            OutlinedTextField(
-                value = tempUsername,
-                onValueChange = { tempUsername = it },
-                label = { Text(stringResource(R.string.listen_together_username)) },
-                leadingIcon = {
-                    Icon(painterResource(R.drawable.person), contentDescription = null)
-                },
-                trailingIcon = {
-                    if (tempUsername.isNotBlank()) {
-                        IconButton(onClick = { tempUsername = "" }, onLongClick = {}) {
-                            Icon(painterResource(R.drawable.close), contentDescription = null)
-                        }
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-
     if (showCreateRoomDialog) {
-        var createUsername by rememberSaveable(showCreateRoomDialog) { mutableStateOf(username) }
+        var createUsername by rememberSaveable(showCreateRoomDialog) { mutableStateOf(participantName) }
 
         DefaultDialog(
             onDismiss = { showCreateRoomDialog = false },
             icon = { Icon(painterResource(R.drawable.add), contentDescription = null) },
             title = { Text(stringResource(R.string.listen_together_create_room)) },
             buttons = {
-                TextButton(onClick = { showCreateRoomDialog = false }) {
+                PagaskaTextButton(onClick = { showCreateRoomDialog = false }) {
                     Text(stringResource(android.R.string.cancel))
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = {
-                        val finalUsername = createUsername.trim()
-                        if (finalUsername.isNotBlank()) {
+                        val finalUsername = createUsername.trim().take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH)
+                        if (!hasPrivacyConsent) {
+                            showCreateRoomDialog = false
+                            showPrivacyConsent = true
+                        } else if (finalUsername.isNotBlank()) {
                             username = finalUsername
                             viewModel.createRoom(finalUsername)
                             showCreateRoomDialog = false
@@ -266,7 +289,7 @@ fun ListenTogetherSettings(
                 )
                 OutlinedTextField(
                     value = createUsername,
-                    onValueChange = { createUsername = it },
+                    onValueChange = { createUsername = it.take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH) },
                     label = { Text(stringResource(R.string.listen_together_username)) },
                     leadingIcon = {
                         Icon(painterResource(R.drawable.person), contentDescription = null)
@@ -279,21 +302,24 @@ fun ListenTogetherSettings(
     }
 
     if (showJoinRoomDialog) {
-        var joinUsername by rememberSaveable(showJoinRoomDialog) { mutableStateOf(username) }
+        var joinUsername by rememberSaveable(showJoinRoomDialog) { mutableStateOf(participantName) }
 
         DefaultDialog(
             onDismiss = { showJoinRoomDialog = false },
             icon = { Icon(painterResource(R.drawable.group_add), contentDescription = null) },
             title = { Text(stringResource(R.string.listen_together_join_room)) },
             buttons = {
-                TextButton(onClick = { showJoinRoomDialog = false }) {
+                PagaskaTextButton(onClick = { showJoinRoomDialog = false }) {
                     Text(stringResource(android.R.string.cancel))
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = {
-                        val finalUsername = joinUsername.trim()
-                        if (finalUsername.isNotBlank() && roomCodeInput.length == 8) {
+                        val finalUsername = joinUsername.trim().take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH)
+                        if (!hasPrivacyConsent) {
+                            showJoinRoomDialog = false
+                            showPrivacyConsent = true
+                        } else if (finalUsername.isNotBlank() && roomCodeInput.length == 8) {
                             username = finalUsername
                             viewModel.joinRoom(roomCodeInput, finalUsername)
                             showJoinRoomDialog = false
@@ -313,7 +339,7 @@ fun ListenTogetherSettings(
             ) {
                 OutlinedTextField(
                     value = joinUsername,
-                    onValueChange = { joinUsername = it },
+                    onValueChange = { joinUsername = it.take(LocalProfile.MAX_PARTICIPANT_NAME_LENGTH) },
                     label = { Text(stringResource(R.string.listen_together_username)) },
                     leadingIcon = {
                         Icon(painterResource(R.drawable.person), contentDescription = null)
@@ -407,21 +433,20 @@ fun ListenTogetherSettings(
                             icon = painterResource(R.drawable.person),
                             title = { Text(stringResource(R.string.listen_together_username)) },
                             description = {
-                                Text(username.ifEmpty { stringResource(R.string.not_set) })
+                                Text(participantName.ifEmpty { stringResource(R.string.not_set) })
                             },
-                            onClick =
-                                if (roomState == null) {
-                                    { showUsernameDialog = true }
-                                } else {
-                                    {
-                                        Toast
-                                            .makeText(
-                                                context,
-                                                cannotEditUsernameInRoomStr,
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                    }
-                                },
+                            onClick = {
+                                Toast
+                                    .makeText(
+                                        context,
+                                        if (roomState == null) {
+                                            R.string.listen_together_username_from_profile
+                                        } else {
+                                            R.string.listen_together_cannot_edit_username_in_room
+                                        },
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                            },
                         ),
                         IntegrationCardItem(
                             icon = painterResource(R.drawable.done),
@@ -553,7 +578,7 @@ fun LogsDialog(
         icon = { Icon(painterResource(R.drawable.bug_report), contentDescription = null) },
         title = { Text(stringResource(R.string.listen_together_logs)) },
         buttons = {
-            TextButton(
+            PagaskaTextButton(
                 onClick = {
                     val textToCopy =
                         logs.joinToString("\n") { log ->
@@ -575,7 +600,7 @@ fun LogsDialog(
             ) {
                 Text(stringResource(R.string.copy))
             }
-            TextButton(onClick = onClear) {
+            PagaskaTextButton(onClick = onClear) {
                 Text(stringResource(R.string.clear))
             }
             Spacer(modifier = Modifier.width(8.dp))
@@ -630,7 +655,7 @@ private fun ServerChooserDialog(
         icon = { Icon(painterResource(R.drawable.cloud), contentDescription = null) },
         title = { Text(stringResource(R.string.listen_together_choose_server)) },
         buttons = {
-            TextButton(onClick = onDismiss) {
+            PagaskaTextButton(onClick = onDismiss) {
                 Text(stringResource(android.R.string.cancel))
             }
         },
@@ -690,7 +715,7 @@ private fun ServerChooserDialog(
                             Icon(
                                 painter = painterResource(R.drawable.done),
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = neoPrimaryTextColor(),
                             )
                         }
                     }
@@ -703,6 +728,11 @@ private fun ServerChooserDialog(
                 text = stringResource(R.string.listen_together_custom_server),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.listen_together_custom_server_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedTextField(
                 value = customUrl,
@@ -857,7 +887,7 @@ fun BlockedUsersDialog(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
-                            TextButton(
+                            PagaskaTextButton(
                                 onClick = { onUnblock(username) },
                             ) {
                                 Text(stringResource(R.string.unblock))

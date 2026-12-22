@@ -633,6 +633,11 @@ interface DatabaseDao {
     @Query("SELECT sum(count) from playCount WHERE song = :songId")
     fun getLifetimePlayCount(songId: String?): Flow<Int>
 
+    // "You xN" personal play count. COALESCE because SUM over no rows
+    // is NULL, and a never-played song must read as 0, not crash.
+    @Query("SELECT COALESCE(SUM(count), 0) FROM playCount WHERE song = :songId")
+    fun getLifetimePlayCountOrZero(songId: String?): Flow<Int>
+
     @Query("SELECT sum(count) from playCount WHERE song = :songId AND year = :year")
     fun getPlayCountByYear(songId: String?, year: Int): Flow<Int>
 
@@ -1475,6 +1480,13 @@ interface DatabaseDao {
     @Transaction
     @Query("SELECT * FROM event ORDER BY rowId DESC")
     fun events(): Flow<List<EventWithSong>>
+
+    @Transaction
+    @Query("SELECT * FROM event WHERE timestamp > :fromTimeStamp AND timestamp <= :toTimeStamp ORDER BY timestamp ASC")
+    fun eventsInRange(
+        fromTimeStamp: LocalDateTime,
+        toTimeStamp: LocalDateTime,
+    ): Flow<List<EventWithSong>>
 
     @Transaction
     @Query("SELECT * FROM event ORDER BY rowId ASC LIMIT 1")

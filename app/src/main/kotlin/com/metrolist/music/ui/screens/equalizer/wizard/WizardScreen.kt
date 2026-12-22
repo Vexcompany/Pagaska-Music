@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.R
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 /**
  * EQ Wizard - Device Setup Flow
@@ -270,7 +271,7 @@ private fun ModelItem(
                 painter = painterResource(R.drawable.graphic_eq),
                 contentDescription = null,
                 modifier = Modifier.size(32.dp),
-                tint = MaterialTheme.colorScheme.primary
+                tint = neoPrimaryTextColor()
             )
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {

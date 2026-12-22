@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SuggestionChip
@@ -43,7 +42,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -103,6 +101,8 @@ import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.component.PagaskaOutlinedButton
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.makeTimeString
@@ -114,6 +114,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
+import com.metrolist.music.ui.theme.neoSecondaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -278,7 +280,7 @@ fun DiscordSettings(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(8.dp))
-                        TextButton(
+                        PagaskaTextButton(
                             onClick = { infoDismissed = true },
                             modifier = Modifier.align(Alignment.End),
                         ) {
@@ -332,7 +334,7 @@ fun DiscordSettings(
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                         Spacer(Modifier.height(8.dp))
-                        TextButton(
+                        PagaskaTextButton(
                             onClick = { DiscordRpcManager.clearLastError() },
                             modifier = Modifier.align(Alignment.End),
                         ) {
@@ -419,7 +421,7 @@ fun DiscordSettings(
                 }
 
                 if (isLoggedIn) {
-                    OutlinedButton(onClick = {
+                    PagaskaOutlinedButton(onClick = {
                         discordName = ""
                         discordUsername = ""
                         discordAvatar = ""
@@ -445,7 +447,7 @@ fun DiscordSettings(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (!isBusy) {
-                        OutlinedButton(
+                        PagaskaOutlinedButton(
                             onClick = {
                                 isBusy = true
                                 val activity = findActivity(context)
@@ -701,7 +703,7 @@ fun DiscordSettings(
         Text(
             text = stringResource(R.string.discord_rpc_preview),
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            color = neoPrimaryTextColor(),
             modifier = Modifier.padding(bottom = 8.dp, top = 8.dp),
         )
 
@@ -907,10 +909,10 @@ private fun TemplateFieldDialog(
         onDismiss = onDismiss,
         title = { Text(text = title) },
         buttons = {
-            TextButton(onClick = onDismiss) {
+            PagaskaTextButton(onClick = onDismiss) {
                 Text(stringResource(android.R.string.cancel))
             }
-            TextButton(onClick = {
+            PagaskaTextButton(onClick = {
                 onDone(text)
                 onDismiss()
             }) {
@@ -1086,7 +1088,7 @@ fun RichPresence(
 
                     Text(
                         text = renderedState,
-                        color = MaterialTheme.colorScheme.secondary,
+                        color = neoSecondaryTextColor(),
                         fontSize = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1104,7 +1106,7 @@ fun RichPresence(
             Spacer(modifier = Modifier.height(16.dp))
 
             if (btn1Enabled) {
-                OutlinedButton(
+                PagaskaOutlinedButton(
                     enabled = song != null,
                     onClick = {
                         val intent =
@@ -1121,7 +1123,7 @@ fun RichPresence(
             }
 
             if (btn2Enabled) {
-                OutlinedButton(
+                PagaskaOutlinedButton(
                     onClick = {
                         val intent =
                             Intent(

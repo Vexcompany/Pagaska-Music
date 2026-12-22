@@ -34,6 +34,7 @@ import com.metrolist.music.R
 import com.metrolist.music.BuildConfig
 import com.metrolist.music.utils.ReleaseInfo
 import com.metrolist.music.utils.Updater
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 private val markdownLinkRegex = Regex("(@[a-zA-Z0-9_-]+)|(https?://[\\w-]+(\\.[\\w-]+)+[\\w.,@?^=%&:/~+#-]*[\\w@?^=%&/~+#-])")
 
@@ -234,7 +235,7 @@ fun MarkdownText(text: String) {
                         
                         pushStringAnnotation(tag = "URL", annotation = link)
                         withStyle(style = SpanStyle(
-                            color = MaterialTheme.colorScheme.primary, 
+                            color = neoPrimaryTextColor(), 
                             fontWeight = if (match.startsWith("@")) FontWeight.Bold else FontWeight.Normal,
                             textDecoration = if (match.startsWith("@")) TextDecoration.None else TextDecoration.Underline
                         )) {

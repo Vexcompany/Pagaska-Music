@@ -22,10 +22,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -35,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.LocalDatabase
 import com.metrolist.music.R
+import com.metrolist.music.ui.component.PagaskaOutlinedButton
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.utils.BridgeImportDestination
 import com.metrolist.music.utils.BridgeImportEngine
 import com.metrolist.music.utils.BridgeImportState
@@ -142,7 +142,7 @@ fun BridgeFileImportDialog(
                             )
                             FailedTrackList(current.failed)
                             if (current.retryableFailed.isNotEmpty()) {
-                                OutlinedButton(
+                                PagaskaOutlinedButton(
                                     onClick = engine::retryFailed,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -223,7 +223,7 @@ fun BridgeFileImportDialog(
         confirmButton = {
             when (val current = state) {
                 is BridgeImportState.Report -> {
-                    TextButton(
+                    PagaskaTextButton(
                         enabled = current.matchedCount > 0 &&
                             (current.destination == BridgeImportDestination.LIKED_SONGS ||
                                 current.name.isNotBlank()),
@@ -235,7 +235,7 @@ fun BridgeFileImportDialog(
 
                 is BridgeImportState.Done -> {
                     if (current.destination == BridgeImportDestination.NEW_PLAYLIST) {
-                        TextButton(
+                        PagaskaTextButton(
                             onClick = {
                                 val playlistId = current.playlistId
                                 engine.reset()
@@ -252,11 +252,11 @@ fun BridgeFileImportDialog(
         },
         dismissButton = {
             if (busy && state !is BridgeImportState.Saving) {
-                TextButton(onClick = engine::cancel) {
+                PagaskaTextButton(onClick = engine::cancel) {
                     Text(stringResource(R.string.pagaska_bridge_cancel_import))
                 }
             } else if (!busy) {
-                TextButton(onClick = engine::reset) {
+                PagaskaTextButton(onClick = engine::reset) {
                     Text(
                         stringResource(
                             if (state is BridgeImportState.Done) {

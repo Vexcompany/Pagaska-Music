@@ -6,6 +6,8 @@
 package com.metrolist.music.playback
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -19,6 +21,7 @@ import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.PlatformScheduler
 import androidx.media3.exoplayer.scheduler.Scheduler
 import com.metrolist.music.R
+import com.metrolist.music.utils.PagaskaNotificationSound
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -99,12 +102,30 @@ class ExoDownloadService : DownloadService(
             finalException: Exception?,
         ) {
             if (download.state == Download.STATE_FAILED) {
-                val notification = notificationHelper.buildDownloadFailedNotification(
-                    context,
-                    R.drawable.error,
-                    null,
-                    Util.fromUtf8Bytes(download.request.data)
+                // A failure is an alert with the signature sound on its own
+                // channel; the ongoing progress notification stays silent.
+                val notificationManager =
+                    context.getSystemService(NotificationManager::class.java)
+                notificationManager?.createNotificationChannel(
+                    NotificationChannel(
+                        ALERT_CHANNEL_ID,
+                        context.getString(R.string.download_alert_channel_name),
+                        NotificationManager.IMPORTANCE_DEFAULT,
+                    ).apply {
+                        description =
+                            context.getString(R.string.download_alert_channel_desc)
+                        PagaskaNotificationSound.applyTo(this, context)
+                    },
                 )
+                val notification =
+                    Notification.Builder(context, ALERT_CHANNEL_ID)
+                        .setSmallIcon(R.drawable.error)
+                        .setContentTitle(
+                            context.getString(R.string.download_alert_title),
+                        )
+                        .setContentText(Util.fromUtf8Bytes(download.request.data))
+                        .setAutoCancel(true)
+                        .build()
                 NotificationUtil.setNotification(context, nextNotificationId++, notification)
             }
         }
@@ -112,6 +133,7 @@ class ExoDownloadService : DownloadService(
 
     companion object {
         const val CHANNEL_ID = "download"
+        const val ALERT_CHANNEL_ID = "download_alerts_v1"
         const val NOTIFICATION_ID = 1
         const val JOB_ID = 1
         const val REMOVE_ALL_PENDING_DOWNLOADS = "REMOVE_ALL_PENDING_DOWNLOADS"

@@ -102,6 +102,24 @@
                     android:pathPrefix="/song/" />
             </intent-filter>
 
+            <!-- Pagaska Music Listen Together invite App Link:
+                 https://music.pagaska.my.id/listen/{name}/{room code}
+                 (the name is only a label; the code joins the room).
+                 The site must serve assetlinks.json for this package
+                 and a fallback page under /listen/ for phones without
+                 the app, same as /song/. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="https"
+                    android:host="music.pagaska.my.id"
+                    android:pathPrefix="/listen/" />
+            </intent-filter>
+
             <!-- Youtube filter -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -288,6 +306,12 @@
 
         <receiver
             android:name=".playback.alarm.MusicAlarmReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <!-- Mesin Waktu Suara: daily local "on this day" memory check -->
+        <receiver
+            android:name=".memory.MemoryReceiver"
             android:enabled="true"
             android:exported="false" />
 

@@ -49,10 +49,13 @@ import com.metrolist.music.ui.screens.settings.AppearanceSettings
 import com.metrolist.music.ui.screens.settings.BackupAndRestore
 import com.metrolist.music.ui.screens.settings.ContentSettings
 import com.metrolist.music.ui.screens.settings.DarkMode
+import com.metrolist.music.ui.screens.settings.DokterTaksakaScreen
 import com.metrolist.music.ui.screens.settings.PlayerSettings
 import com.metrolist.music.ui.screens.settings.PrivacySettings
+import com.metrolist.music.ui.screens.settings.ProfileScreen
 import com.metrolist.music.ui.screens.settings.RomanizationSettings
 import com.metrolist.music.ui.screens.settings.SettingsScreen
+import com.metrolist.music.ui.screens.settings.TopFeatureScreen
 import com.metrolist.music.ui.screens.settings.StorageSettings
 import com.metrolist.music.ui.screens.settings.StreamSourcesSettings
 import com.metrolist.music.ui.screens.settings.ThemeScreen
@@ -347,6 +350,38 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("settings") {
         SettingsScreen(navController, latestVersionName)
+    }
+
+    composable("top_feature") {
+        TopFeatureScreen(navController)
+    }
+
+    composable("profile") {
+        ProfileScreen(navController)
+    }
+
+    composable("dokter_taksaka") {
+        DokterTaksakaScreen(navController)
+    }
+
+    composable("recap") {
+        RecapScreen(navController)
+    }
+
+    composable(
+        route = "memory?epochDay={epochDay}",
+        arguments =
+            listOf(
+                navArgument("epochDay") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                },
+            ),
+    ) { backStackEntry ->
+        MemoryScreen(
+            navController,
+            epochDay = backStackEntry.arguments?.getLong("epochDay") ?: -1L,
+        )
     }
 
     composable("settings/appearance") {

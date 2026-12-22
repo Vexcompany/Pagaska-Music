@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 // Enhanced Action Button - Material 3 Expressive Design
 @Composable
@@ -151,7 +152,7 @@ fun NewMenuSectionHeader(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 16.sp,
             ),
-        color = MaterialTheme.colorScheme.primary,
+        color = neoPrimaryTextColor(),
         modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp),
     )
 }

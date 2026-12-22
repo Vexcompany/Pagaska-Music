@@ -38,7 +38,8 @@ class LyricsViewModel @Inject constructor() : ViewModel() {
         lyrics: String?,
         enabledLanguages: List<String>,
         romanizeCyrillicByLine: Boolean,
-        showIntervalIndicator: Boolean
+        showIntervalIndicator: Boolean,
+        durationMs: Long = 0L
     ) {
         processJob?.cancel()
         processJob = viewModelScope.launch {
@@ -46,8 +47,10 @@ class LyricsViewModel @Inject constructor() : ViewModel() {
                 if (lyrics == null || lyrics == LYRICS_NOT_FOUND) {
                     emptyList()
                 } else {
-                    val isLrc = timestampRegex.containsMatchIn(lyrics)
-                    val parsedLines = if (isLrc) LyricsUtils.parseLyrics(lyrics) else emptyList()
+                    // Plain lyrics (YouTube Music) get estimated line
+                    // times so an active line exists; synced lyrics
+                    // keep their real timestamps untouched.
+                    val parsedLines = LyricsUtils.parseLyricsOrEstimate(lyrics, durationMs)
                     
                     if (parsedLines.isNotEmpty()) {
                         listOf(LyricsEntry.HEAD_LYRICS_ENTRY) + parsedLines

@@ -52,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -61,7 +60,6 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -118,6 +116,8 @@ import com.metrolist.music.ui.component.BottomSheetState
 import com.metrolist.music.ui.component.LocalBottomSheetPageState
 import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.ui.component.MediaMetadataListItem
+import com.metrolist.music.ui.component.PagaskaOutlinedButton
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.menu.PlayerMenu
 import com.metrolist.music.ui.menu.QueueMenu
 import com.metrolist.music.ui.menu.SelectionMediaMetadataMenu
@@ -429,7 +429,7 @@ fun Queue(
                                     .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                             ),
                 ) {
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = { state.expandSoft() },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -456,7 +456,7 @@ fun Queue(
                         }
                     }
 
-                    TextButton(
+                    PagaskaTextButton(
                         enabled = !isListenTogetherGuest,
                         onClick = {
                             if (!isListenTogetherGuest) {
@@ -508,7 +508,7 @@ fun Queue(
                         }
                     }
 
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             onToggleLyrics()
                         },
@@ -619,7 +619,7 @@ fun Queue(
                                         Text(stringResource(R.string.set_as_default))
                                     }
                                 } else {
-                                    OutlinedButton(
+                                    PagaskaOutlinedButton(
                                         onClick = {
                                             coroutineScope.launch {
                                                 context.safeDataStoreEdit { settings ->
@@ -637,7 +637,7 @@ fun Queue(
                                     }
                                 }
 
-                                OutlinedButton(
+                                PagaskaOutlinedButton(
                                     onClick = {
                                         showSleepTimerDialog = false
                                         playerConnection.service.sleepTimer?.start(

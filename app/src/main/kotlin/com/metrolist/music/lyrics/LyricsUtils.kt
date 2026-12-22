@@ -456,6 +456,57 @@ object LyricsUtils {
     }
 
     /**
+     * Parse synced lyrics when timestamps exist; otherwise estimate
+     * line times for plain lyrics (the YouTube Music provider returns
+     * untimed text only, so [parseLyrics] alone yields no entries and
+     * no surface can show an active line).
+     *
+     * The estimate is honest approximation, marked
+     * [LyricsEntry.isEstimated]: lines are distributed over the song
+     * duration weighted by line length, with a modest intro/outro
+     * reserve and blank lines acting as stanza pauses. It is stable
+     * for a given text+duration, so seek/pause never reshuffles it.
+     * Without a known duration the plain lines are returned untimed
+     * (index-spaced) exactly as before.
+     */
+    fun parseLyricsOrEstimate(lyrics: String, durationMs: Long): List<LyricsEntry> {
+        val parsed = parseLyrics(lyrics)
+        if (parsed.isNotEmpty()) return parsed
+        val plain = lyrics.lines().map { it.trim() }
+            .dropWhile { it.isBlank() }
+            .dropLastWhile { it.isBlank() }
+            .fold(mutableListOf<String>()) { acc, line ->
+                if (line.isNotBlank() || acc.lastOrNull()?.isNotBlank() == true) acc.add(line)
+                acc
+            }
+            .filter { !it.startsWith("[") || it.length > 40 }
+        if (plain.none { it.isNotBlank() }) return emptyList()
+        if (durationMs <= 0L || plain.count { it.isNotBlank() } < 2) {
+            return plain.mapIndexed { index, line -> LyricsEntry(index * 100L, line) }
+        }
+        val introMs = (durationMs * 6 / 100).coerceIn(3_000L, 15_000L)
+            .coerceAtMost(durationMs / 6)
+        val outroMs = (durationMs * 4 / 100).coerceIn(2_000L, 10_000L)
+            .coerceAtMost(durationMs / 8)
+        val spanMs = (durationMs - introMs - outroMs).coerceAtLeast(1_000L)
+        fun weight(line: String): Double {
+            if (line.isBlank()) return 18.0
+            val chars = line.count { !it.isWhitespace() }.coerceIn(8, 80)
+            val words = line.split(Regex("\\s+")).count { it.isNotBlank() }
+            return chars + words * 2.0
+        }
+        val totalWeight = plain.sumOf { weight(it) }.coerceAtLeast(1.0)
+        var cursor = introMs.toDouble()
+        var previous = -1L
+        return plain.map { line ->
+            val start = maxOf(cursor.toLong(), previous + 200L)
+            previous = start
+            cursor += spanMs * weight(line) / totalWeight
+            LyricsEntry(start, line, isEstimated = true)
+        }
+    }
+
+    /**
      * Parse rich sync lyrics format: [MM:SS.mm]<MM:SS.mm> word <MM:SS.mm> word ...
      * This format provides word-by-word timing for karaoke-style highlighting
      */

@@ -24,13 +24,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,6 +64,8 @@ import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.ui.component.PagaskaOutlinedButton
+import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.makeTimeString
 import com.metrolist.music.utils.rememberPreference
@@ -195,11 +195,11 @@ fun LastFMSettings(
                 }
             },
             confirmButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         if (tempUsername.isBlank() || tempPassword.isBlank()) {
                             loginError = "Please enter both username and password"
-                            return@TextButton
+                            return@PagaskaTextButton
                         }
 
                         isLoggingIn = true
@@ -256,7 +256,7 @@ fun LastFMSettings(
                 }
             },
             dismissButton = {
-                TextButton(
+                PagaskaTextButton(
                     onClick = {
                         if (!isLoggingIn) {
                             showLoginDialog = false
@@ -302,14 +302,14 @@ fun LastFMSettings(
                     },
                     trailingContent = {
                         if (isLoggedIn) {
-                            OutlinedButton(onClick = {
+                            PagaskaOutlinedButton(onClick = {
                                 lastfmSession = ""
                                 lastfmUsername = ""
                             }) {
                                 Text(stringResource(R.string.action_logout))
                             }
                         } else {
-                            OutlinedButton(onClick = { showLoginDialog = true }) {
+                            PagaskaOutlinedButton(onClick = { showLoginDialog = true }) {
                                 Text(stringResource(R.string.action_login))
                             }
                         }
@@ -402,7 +402,7 @@ fun LastFMSettings(
                     showMinTrackDurationDialog = false
                 },
                 buttons = {
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             tempMinTrackDuration = LastFM.DEFAULT_SCROBBLE_MIN_SONG_DURATION
                         }
@@ -412,7 +412,7 @@ fun LastFMSettings(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             tempMinTrackDuration = minTrackDuration
                             showMinTrackDurationDialog = false
@@ -420,7 +420,7 @@ fun LastFMSettings(
                     ) {
                         Text(stringResource(android.R.string.cancel))
                     }
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             onMinTrackDurationChange(tempMinTrackDuration)
                             showMinTrackDurationDialog = false
@@ -467,7 +467,7 @@ fun LastFMSettings(
                     showScrobbleDelayPercentDialog = false
                 },
                 buttons = {
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             tempScrobbleDelayPercent = LastFM.DEFAULT_SCROBBLE_DELAY_PERCENT
                         }
@@ -477,7 +477,7 @@ fun LastFMSettings(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             tempScrobbleDelayPercent = scrobbleDelayPercent
                             showScrobbleDelayPercentDialog = false
@@ -485,7 +485,7 @@ fun LastFMSettings(
                     ) {
                         Text(stringResource(android.R.string.cancel))
                     }
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             onScrobbleDelayPercentChange(tempScrobbleDelayPercent)
                             showScrobbleDelayPercentDialog = false
@@ -532,7 +532,7 @@ fun LastFMSettings(
                     showScrobbleDelaySecondsDialog = false
                 },
                 buttons = {
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             tempScrobbleDelaySeconds = LastFM.DEFAULT_SCROBBLE_DELAY_SECONDS
                         }
@@ -542,7 +542,7 @@ fun LastFMSettings(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             tempScrobbleDelaySeconds = scrobbleDelaySeconds
                             showScrobbleDelaySecondsDialog = false
@@ -550,7 +550,7 @@ fun LastFMSettings(
                     ) {
                         Text(stringResource(android.R.string.cancel))
                     }
-                    TextButton(
+                    PagaskaTextButton(
                         onClick = {
                             onScrobbleDelaySecondsChange(tempScrobbleDelaySeconds)
                             showScrobbleDelaySecondsDialog = false

@@ -7,6 +7,7 @@ package com.metrolist.music.ui.component
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 import com.metrolist.music.ui.theme.neoCard
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
 /**
  * A Material 3 Expressive style settings group component
@@ -59,7 +61,7 @@ fun Material3SettingsGroup(
             Text(
                 text = it,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = neoPrimaryTextColor(),
                 modifier = Modifier.padding(bottom = 8.dp, top = 8.dp)
             )
         }
@@ -124,6 +126,11 @@ private fun Material3SettingsItemRow(
                         MaterialTheme.colorScheme.primary.copy(
                             alpha = if (item.isHighlighted) 0.15f else 0.1f
                         )
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = neoPrimaryTextColor(),
+                        shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -141,9 +148,9 @@ private fun Material3SettingsItemRow(
                             tint = if (!item.enabled)
                                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                             else if (item.isHighlighted)
-                                MaterialTheme.colorScheme.primary
+                                neoPrimaryTextColor()
                             else
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                                neoPrimaryTextColor(),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -154,9 +161,9 @@ private fun Material3SettingsItemRow(
                         tint = if (!item.enabled)
                             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                         else if (item.isHighlighted)
-                            MaterialTheme.colorScheme.primary
+                            neoPrimaryTextColor()
                         else
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                            neoPrimaryTextColor(),
                         modifier = Modifier.size(24.dp)
                     )
                 }
