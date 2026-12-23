@@ -40,7 +40,7 @@ import timber.log.Timber
  *   `avatar_updated`) may carry a legacy `avatar` field (a small
  *   base64 JPEG profile-photo copy, or the exact default-logo
  *   marker; see RoomAvatar) and/or the server-profile fields
- *   `persistent_user_id`, `avatar_url` (a strict
+ *   `public_id`, `avatar_url` (a strict
  *   `/avatars/<id>/<hash>.jpg` path), and `avatar_kind` — all
  *   size/shape-capped here before they reach the UI;
  * - `sync_playback` reports `position_ms` / `is_playing`, and the
@@ -130,8 +130,8 @@ class MessageCodec {
                     userId = payload.str("user_id") ?: user?.userId ?: return null,
                     username = payload.str("username") ?: user?.username ?: return null,
                     avatar = RoomAvatar.sanitized(payload.str("avatar")) ?: user?.avatar,
-                    persistentUserId =
-                        payload.str("persistent_user_id")?.take(64) ?: user?.persistentUserId,
+                    publicId =
+                        payload.str("public_id")?.take(64) ?: user?.publicId,
                     avatarUrl =
                         RoomAvatar.sanitizedAvatarPath(payload.str("avatar_url"))
                             ?: user?.avatarUrl,
@@ -159,8 +159,8 @@ class MessageCodec {
                     userId = user.userId,
                     username = user.username,
                     avatar = user.avatar ?: RoomAvatar.sanitized(payload.str("avatar")),
-                    persistentUserId =
-                        user.persistentUserId ?: payload.str("persistent_user_id")?.take(64),
+                    publicId =
+                        user.publicId ?: payload.str("public_id")?.take(64),
                     avatarUrl =
                         user.avatarUrl
                             ?: RoomAvatar.sanitizedAvatarPath(payload.str("avatar_url")),
@@ -174,8 +174,8 @@ class MessageCodec {
                 AvatarUpdatedPayload(
                     userId = payload.str("user_id") ?: user?.userId ?: return null,
                     avatar = RoomAvatar.sanitized(payload.str("avatar")) ?: user?.avatar,
-                    persistentUserId =
-                        payload.str("persistent_user_id")?.take(64) ?: user?.persistentUserId,
+                    publicId =
+                        payload.str("public_id")?.take(64) ?: user?.publicId,
                     avatarUrl =
                         RoomAvatar.sanitizedAvatarPath(payload.str("avatar_url"))
                             ?: user?.avatarUrl,
@@ -327,7 +327,7 @@ class MessageCodec {
             isHost = obj.bool("is_host") ?: false,
             isConnected = obj.bool("is_connected") ?: true,
             avatar = RoomAvatar.sanitized(obj.str("avatar")),
-            persistentUserId = obj.str("persistent_user_id")?.take(64),
+            publicId = obj.str("public_id")?.take(64),
             avatarUrl = RoomAvatar.sanitizedAvatarPath(obj.str("avatar_url")),
             avatarKind = obj.str("avatar_kind")?.trim()?.take(32),
         )

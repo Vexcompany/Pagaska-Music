@@ -99,18 +99,17 @@ data class UserInfo(
     val username: String,
     @SerialName("is_host") val isHost: Boolean,
     @SerialName("is_connected") val isConnected: Boolean = true,
-    // Legacy room avatar (see RoomAvatar): a small base64 JPEG copy
-    // of a custom profile photo, or the exact default-logo marker
-    // while they have none (the UI renders its bundled Pagaska
-    // logo). Still sent as a fallback when a profile sync fails,
-    // and by older clients. Null when the server profile below
-    // covers this participant, or from very old clients (the UI
-    // then shows an initial).
+    // Legacy room avatar field (see RoomAvatar): only the exact
+    // default-logo marker now (the UI renders its bundled Pagaska
+    // logo). A custom photo travels only as the checked
+    // avatar_url below; data-URL avatars from older clients are
+    // never rendered because they never passed the server check.
+    // Null when the server profile below covers this participant.
     val avatar: String? = null,
-    // The participant's anonymous persistent id (their server
-    // profile identity, stable across rooms; not the room-scoped
-    // user_id above). Null from older servers/clients.
-    @SerialName("persistent_user_id") val persistentUserId: String? = null,
+    // The participant's server-issued public id (stable across
+    // rooms, safe to broadcast; not the room-scoped user_id above
+    // and not their secret identity). Null from older servers.
+    @SerialName("public_id") val publicId: String? = null,
     // Server avatar path (`/avatars/<id>/<hash>.jpg`) for a custom
     // photo stored on the Pagaska server (expires after 7 days);
     // peers download/cache that small JPEG. Null for the logo.
@@ -142,24 +141,24 @@ data class RoomState(
 @Serializable
 data class CreateRoomPayload(
     val username: String,
-    // Host legacy avatar fallback, sent in the POST /rooms body
-    // (see RoomAvatar). Omitted when the server profile covers the
-    // host; the logo marker when the photo must not be shown.
+    // Host legacy avatar field, sent in the POST /rooms body (see
+    // RoomAvatar): only the logo marker, or omitted when the
+    // server profile covers the host. Never a photo data URL.
     val avatar: String? = null,
-    // Host anonymous persistent id, so the server can attach the
+    // Host anonymous user id, so the server can attach the
     // stored server profile (name/photo) to the room participant.
     @SerialName("user_id") val userId: String? = null
 )
 
 /**
- * Guest legacy avatar fallback, sent as `set_avatar` right after
- * the guest socket opens, before the host decides on the join
- * request, so the host sees the avatar on the request itself: a
- * small custom-photo copy, or the exact default-logo marker
- * (never the logo as an image). Only sent when the guest's server
- * profile does not already cover them (sync failure fallback, or
- * a photo the server rejected, which sends the marker instead).
- * The guest's anonymous id travels in the `X-User-Id` header.
+ * Guest legacy avatar field, sent as `set_avatar` right after the
+ * guest socket opens, before the host decides on the join
+ * request: only the exact default-logo marker (never the logo as
+ * an image, never a photo data URL — a custom photo travels only
+ * as the checked avatar_url of the server profile). Only sent
+ * when the guest's server profile does not already cover them.
+ * The guest's anonymous id + owner secret travel in the
+ * `X-User-Id` / `X-Owner-Secret` headers.
  */
 @Serializable
 data class SetAvatarPayload(
@@ -171,7 +170,7 @@ data class SetAvatarPayload(
 data class AvatarUpdatedPayload(
     @SerialName("user_id") val userId: String,
     val avatar: String? = null,
-    @SerialName("persistent_user_id") val persistentUserId: String? = null,
+    @SerialName("public_id") val publicId: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("avatar_kind") val avatarKind: String? = null
 )
@@ -310,7 +309,7 @@ data class JoinRequestPayload(
     @SerialName("user_id") val userId: String,
     val username: String,
     val avatar: String? = null,
-    @SerialName("persistent_user_id") val persistentUserId: String? = null,
+    @SerialName("public_id") val publicId: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("avatar_kind") val avatarKind: String? = null
 )
@@ -333,7 +332,7 @@ data class UserJoinedPayload(
     @SerialName("user_id") val userId: String,
     val username: String,
     val avatar: String? = null,
-    @SerialName("persistent_user_id") val persistentUserId: String? = null,
+    @SerialName("public_id") val publicId: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("avatar_kind") val avatarKind: String? = null
 )

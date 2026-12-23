@@ -221,6 +221,7 @@ fun ExternalPlaylistImportDialog(
                                     )
                                 }
                             }
+                            BridgeRetryNote(current)
                         }
                     }
 
@@ -462,20 +463,52 @@ internal fun BridgeManifestExportButtons(
 @Composable
 internal fun TruncationNote(source: BridgeImportSource) {
     if (!source.truncated) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = if (source.totalTracks != null) {
+                stringResource(
+                    R.string.pagaska_bridge_truncated_of_total,
+                    source.entries.size,
+                    source.totalTracks,
+                )
+            } else {
+                stringResource(
+                    R.string.pagaska_bridge_truncated_session,
+                    source.entries.size,
+                )
+            },
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        // The remainder is not imported and not silently discarded: say
+        // what happens to it and what the honest workaround is. Link
+        // imports cap at 500 tracks per session; file imports at 2,000.
+        Text(
+            text = stringResource(
+                if (source.sourceApp == "csv" || source.sourceApp == "m3u") {
+                    R.string.pagaska_bridge_truncated_file_remainder
+                } else {
+                    R.string.pagaska_bridge_truncated_link_remainder
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/**
+ * Explains selective retry: only network / rate-limit / timeout failures
+ * get a retry button, because repeating a settled search (not found, no
+ * confident match, ambiguous, wrong version) would answer the same way.
+ */
+@Composable
+internal fun BridgeRetryNote(report: BridgeImportState.Report) {
+    val settled = report.failed.count {
+        !it.status.isRetryable && it.status != BridgeMatchStatus.SKIPPED_DUPLICATE
+    }
+    if (settled == 0) return
     Text(
-        text = if (source.totalTracks != null) {
-            stringResource(
-                R.string.pagaska_bridge_truncated_of_total,
-                source.entries.size,
-                source.totalTracks,
-            )
-        } else {
-            stringResource(
-                R.string.pagaska_bridge_truncated_session,
-                source.entries.size,
-            )
-        },
-        color = MaterialTheme.colorScheme.error,
+        text = stringResource(R.string.pagaska_bridge_retry_settled_note, settled),
         style = MaterialTheme.typography.bodySmall,
     )
 }
@@ -491,21 +524,25 @@ internal fun FailedTrackList(failed: List<BridgeTrackResult>) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = stringResource(
-                        when (result.status) {
-                            BridgeMatchStatus.NOT_FOUND -> R.string.pagaska_bridge_status_not_found
-                            BridgeMatchStatus.BELOW_THRESHOLD ->
-                                R.string.pagaska_bridge_status_below_threshold
-                            BridgeMatchStatus.AMBIGUOUS -> R.string.pagaska_bridge_status_ambiguous
-                            BridgeMatchStatus.FAILED_NETWORK -> R.string.pagaska_bridge_status_network
-                            BridgeMatchStatus.FAILED_RATE_LIMITED ->
-                                R.string.pagaska_bridge_status_rate_limited
-                            BridgeMatchStatus.TIMEOUT -> R.string.pagaska_bridge_status_timeout
-                            BridgeMatchStatus.SKIPPED_DUPLICATE ->
-                                R.string.pagaska_bridge_status_duplicate
-                            else -> R.string.external_track_not_matched
-                        },
-                    ),
+                    text = if (result.status == BridgeMatchStatus.VERSION_REJECTED) {
+                        stringResource(R.string.pagaska_bridge_status_version_rejected)
+                    } else {
+                        stringResource(
+                            when (result.status) {
+                                BridgeMatchStatus.NOT_FOUND -> R.string.pagaska_bridge_status_not_found
+                                BridgeMatchStatus.BELOW_THRESHOLD ->
+                                    R.string.pagaska_bridge_status_below_threshold
+                                BridgeMatchStatus.AMBIGUOUS -> R.string.pagaska_bridge_status_ambiguous
+                                BridgeMatchStatus.FAILED_NETWORK -> R.string.pagaska_bridge_status_network
+                                BridgeMatchStatus.FAILED_RATE_LIMITED ->
+                                    R.string.pagaska_bridge_status_rate_limited
+                                BridgeMatchStatus.TIMEOUT -> R.string.pagaska_bridge_status_timeout
+                                BridgeMatchStatus.SKIPPED_DUPLICATE ->
+                                    R.string.pagaska_bridge_status_duplicate
+                                else -> R.string.external_track_not_matched
+                            },
+                        )
+                    },
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                 )

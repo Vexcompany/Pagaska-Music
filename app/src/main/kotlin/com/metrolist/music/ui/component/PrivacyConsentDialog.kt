@@ -36,6 +36,8 @@ import com.metrolist.music.constants.ListenTogetherServerUrlKey
 import com.metrolist.music.listentogether.ListenTogetherServers
 import com.metrolist.music.listentogether.ServerProfile
 import com.metrolist.music.profile.LocalProfile
+import com.metrolist.music.ui.theme.neoCheckboxColors
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.get
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +96,7 @@ fun PrivacyConsentDialog(
         }
     }
 
-    fun grant(confirmSuggestive: Boolean = false) {
+    fun grant() {
         if (working) return
         working = true
         scope.launch {
@@ -108,7 +110,6 @@ fun PrivacyConsentDialog(
                         context = context,
                         baseUrl = serverBaseUrl(),
                         displayName = LocalProfile.participantName(context),
-                        confirmSuggestive = confirmSuggestive,
                     )
                 }
             working = false
@@ -145,20 +146,8 @@ fun PrivacyConsentDialog(
                 )
             },
             buttons = {
-                if (!explicit) {
-                    PagaskaTextButton(
-                        onClick = {
-                            photoFollowUp = null
-                            grant(confirmSuggestive = true)
-                        },
-                        enabled = !working,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.profile_photo_continue),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
+                // No "continue anyway": a refused photo never reaches
+                // the server; rooms show the logo instead.
                 PagaskaTextButton(onClick = onGranted, enabled = !working) {
                     Text(stringResource(R.string.privacy_consent_close))
                 }
@@ -212,6 +201,7 @@ fun PrivacyConsentDialog(
             Text(
                 text = stringResource(R.string.privacy_consent_summary),
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(8.dp))
             PagaskaTextButton(onClick = { showFullPolicy = true }, enabled = !working) {
@@ -229,18 +219,23 @@ fun PrivacyConsentDialog(
                     checked = checked,
                     onCheckedChange = { checked = it },
                     enabled = !working,
+                    colors = neoCheckboxColors(),
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
                     text = stringResource(R.string.privacy_consent_checkbox),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
             }
             if (working) {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.padding(end = 12.dp))
+                    CircularProgressIndicator(
+                        color = neoPrimaryTextColor(),
+                        modifier = Modifier.padding(end = 12.dp),
+                    )
                     Text(
                         text = stringResource(R.string.privacy_consent_working),
                         style = MaterialTheme.typography.bodyMedium,

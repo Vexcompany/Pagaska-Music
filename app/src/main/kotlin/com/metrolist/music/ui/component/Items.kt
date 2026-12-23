@@ -123,6 +123,7 @@ import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.playback.queues.LocalAlbumRadio
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.neoCard
+import com.metrolist.music.ui.theme.neoPrimaryTextColor
 import com.metrolist.music.ui.utils.resize
 import com.metrolist.music.utils.joinByBullet
 import com.metrolist.music.utils.joinToArtistString
@@ -375,9 +376,12 @@ inline fun ListItem(
                     }
                 }
             }
-        }
 
-        trailingContent()
+            // Trailing icons share the title's content color: on the
+            // yellow/lime active/selected surface they must be Ink,
+            // not the cream onSurface they used to inherit (1.17:1).
+            trailingContent()
+        }
     }
 }
 
@@ -1999,6 +2003,7 @@ object Icon {
                     .padding(end = 2.dp)
             )
             STATE_QUEUED, STATE_DOWNLOADING -> CircularProgressIndicator(
+                color = neoPrimaryTextColor(),
                 strokeWidth = 2.dp,
                 modifier = Modifier
                     .size(16.dp)

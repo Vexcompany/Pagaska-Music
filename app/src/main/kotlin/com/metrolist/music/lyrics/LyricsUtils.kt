@@ -480,7 +480,15 @@ object LyricsUtils {
                 acc
             }
             .filter { !it.startsWith("[") || it.length > 40 }
-        if (plain.none { it.isNotBlank() }) return emptyList()
+        if (plain.none { it.isNotBlank() }) {
+            // Lyrics that are only section headers ("[Intro]", "[Chorus]")
+            // must not render as an empty screen: show the headers
+            // themselves, brackets stripped, untimed.
+            val headers = lyrics.lines().map { it.trim().removeSurrounding("[", "]").trim() }
+                .filter { it.isNotBlank() }
+            if (headers.isEmpty()) return emptyList()
+            return headers.mapIndexed { index, line -> LyricsEntry(index * 100L, line) }
+        }
         if (durationMs <= 0L || plain.count { it.isNotBlank() } < 2) {
             return plain.mapIndexed { index, line -> LyricsEntry(index * 100L, line) }
         }
@@ -499,7 +507,9 @@ object LyricsUtils {
         var cursor = introMs.toDouble()
         var previous = -1L
         return plain.map { line ->
-            val start = maxOf(cursor.toLong(), previous + 200L)
+            // The 200ms minimum spacing must never push a line past the
+            // end of the song on very dense plain lyrics.
+            val start = maxOf(cursor.toLong(), previous + 200L).coerceAtMost(durationMs)
             previous = start
             cursor += spanMs * weight(line) / totalWeight
             LyricsEntry(start, line, isEstimated = true)
@@ -1497,6 +1507,9 @@ object LyricsUtils {
         romanizeCyrillicByLine: Boolean
     ): String? {
         val detectionText = if (romanizeCyrillicByLine) line else text
+        // A blank romanization is "no romanization": callers treat any
+        // non-null value as available, so "" would blank the main line
+        // when romanize-as-main is on.
         return when {
             "Japanese" in enabledLanguages && isJapanese(detectionText) && !isChinese(detectionText) -> romanizeJapanese(line)
             "Korean" in enabledLanguages && isKorean(detectionText) -> romanizeKorean(line)
@@ -1510,7 +1523,7 @@ object LyricsUtils {
             "Kyrgyz" in enabledLanguages && isKyrgyz(detectionText) -> romanizeCyrillic(line, "Kyrgyz")
             "Macedonian" in enabledLanguages && isMacedonian(detectionText) -> romanizeCyrillic(line, "Macedonian")
             else -> null
-        }
+        }?.takeIf { it.isNotBlank() }
     }
 
     private fun isCyrillicVowel(char: Char): Boolean {

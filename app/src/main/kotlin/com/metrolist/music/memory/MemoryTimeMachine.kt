@@ -90,6 +90,9 @@ object MemoryTimeMachine {
     private const val REQUEST_CODE = 4711
     private const val CHECK_HOUR = 9
 
+    /** Catch-up checks only run before this hour (quiet evenings). */
+    private const val CATCH_UP_UNTIL_HOUR = 21
+
     /** A play shorter than this is a skip, not a memory. */
     private const val MIN_PLAY_TIME_MS = 15_000L
 
@@ -157,6 +160,17 @@ object MemoryTimeMachine {
                 context.dataStore.data.first()[MemoryNotificationKey] ?: true
             }.getOrDefault(true)
         if (enabled) {
+            // Catch-up: if the app is first opened (or the phone rebooted)
+            // after this morning's check time and today has not been
+            // checked yet, check now instead of silently skipping today.
+            // runDailyCheck still posts at most once per day, and the
+            // evening cutoff keeps a late first open from becoming a
+            // night-time notification.
+            val now = LocalDateTime.now()
+            if (now.hour >= CHECK_HOUR && now.hour < CATCH_UP_UNTIL_HOUR) {
+                runCatching { runDailyCheck(context) }
+                    .onFailure { Timber.tag("Memory").w(it, "Memory catch-up failed") }
+            }
             scheduleNextCheck(context)
         } else {
             cancel(context)
@@ -216,19 +230,32 @@ object MemoryTimeMachine {
         val today = LocalDate.now()
         if (preferences[MemoryLastNotifiedDayKey] == today.toEpochDay()) return
 
+        // Permission first, before marking anything: if notifications are
+        // not allowed yet this morning but the user grants them later
+        // today, the catch-up check must still be able to post.
+        if (!canPostNotifications(context)) return
+
         // MusicDatabase is a Hilt singleton held by App; there is no
         // newInstance factory. Reuse that instance instead of opening a
         // second Room database from the receiver.
         val database = (context.applicationContext as? App)?.database ?: return
-        val memory = runCatching { findMemory(database, today) }.getOrNull() ?: return
-
-        // Mark before posting: even if posting fails below, today is done.
-        runCatching {
-            context.dataStore.edit { it[MemoryLastNotifiedDayKey] = today.toEpochDay() }
+        val lookup = runCatching { findMemory(database, today) }
+        if (lookup.isFailure) return // transient failure: retry on catch-up
+        val memory = lookup.getOrNull()
+        if (memory == null) {
+            // No memory today is a final answer for today (history for
+            // past days does not change), so mark the day checked to
+            // keep catch-up from rescanning on every app start.
+            markChecked(context, today)
+            return
         }
 
-        if (!canPostNotifications(context)) return
-        postNotification(context, memory)
+        // Mark only after the notification actually posted, so a failed
+        // post can be retried by a later catch-up the same day. The
+        // once-per-day guard above still prevents any double post.
+        if (postNotification(context, memory)) {
+            markChecked(context, today)
+        }
     }
 
     private fun canPostNotifications(context: Context): Boolean {
@@ -239,12 +266,20 @@ object MemoryTimeMachine {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    private suspend fun markChecked(context: Context, today: LocalDate) {
+        runCatching {
+            context.dataStore.edit { it[MemoryLastNotifiedDayKey] = today.toEpochDay() }
+        }
+    }
+
+    /** Returns true only when the notification was handed to the system. */
     private fun postNotification(
         context: Context,
         memory: MemoryDay,
-    ) {
+    ): Boolean {
         val notificationManager =
-            context.getSystemService(NotificationManager::class.java) ?: return
+            context.getSystemService(NotificationManager::class.java) ?: return false
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel =
                 NotificationChannel(
@@ -334,9 +369,12 @@ object MemoryTimeMachine {
             }
         }
 
-        runCatching {
+        return runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
-        }.onFailure { Timber.tag("Memory").w(it, "Could not post memory notification") }
+            true
+        }.onFailure {
+            Timber.tag("Memory").w(it, "Could not post memory notification")
+        }.getOrDefault(false)
     }
 
     /** Best-effort cover download with short timeouts; null on any failure. */

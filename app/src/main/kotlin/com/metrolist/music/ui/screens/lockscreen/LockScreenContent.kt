@@ -28,11 +28,13 @@
 
 package com.metrolist.music.ui.screens.lockscreen
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -59,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.metrolist.music.R
 import com.metrolist.music.constants.LockScreenBackgroundDimKey
+import com.metrolist.music.db.entities.LyricsEntity
 import com.metrolist.music.constants.LockScreenBackgroundKey
 import com.metrolist.music.constants.LockScreenBackgroundMode
 import com.metrolist.music.playback.PlayerConnection
@@ -85,6 +89,8 @@ import com.metrolist.music.ui.theme.neoPanel
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
 
 @Composable
 fun LockScreenContent(
@@ -95,6 +101,15 @@ fun LockScreenContent(
 ) {
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val isPlaying by playerConnection.isPlaying.collectAsState()
+    val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
+    // Stars only when lyrics are known to be unavailable for this song
+    // (not while they are still loading): a quiet starfield behind the
+    // unavailable sticker, like the player's blurred-cover backdrop.
+    // This is a background, not the cancelled empty-lyrics animation.
+    val lyricsUnavailable =
+        currentLyrics?.takeIf { it.id == mediaMetadata?.id }?.lyrics?.let { lyrics ->
+            lyrics == LyricsEntity.LYRICS_NOT_FOUND || lyrics.isBlank()
+        } == true
 
     val backgroundMode by rememberEnumPreference(
         LockScreenBackgroundKey,
@@ -145,6 +160,10 @@ fun LockScreenContent(
             userDim = backgroundDim,
             coverUrl = mediaMetadata?.thumbnailUrl,
         )
+
+        if (lyricsUnavailable) {
+            LockScreenStarfield(modifier = Modifier.fillMaxSize())
+        }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -329,5 +348,58 @@ private fun LockScreenControlButton(
             tint = iconTint,
             modifier = Modifier.size(iconSize.dp),
         )
+    }
+}
+
+/**
+ * Quiet deterministic starfield for the lock screen when lyrics are
+ * unavailable: small cream dots with a slow twinkle and a few tiny
+ * four-point sparkles in the Neo accents. Positions are seeded, so the
+ * sky never reshuffles between wakes; alpha stays low so the sticker,
+ * cover, and controls remain the focus on any background mode.
+ */
+@Composable
+private fun LockScreenStarfield(modifier: Modifier = Modifier) {
+    val stars =
+        remember {
+            val random = Random(20261222)
+            List(90) {
+                Triple(random.nextFloat(), random.nextFloat(), random.nextFloat())
+            }
+        }
+    val twinkle =
+        rememberInfiniteTransition(label = "lockscreenStars").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 6000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "lockscreenStarsTwinkle",
+        )
+    Canvas(modifier = modifier) {
+        stars.forEachIndexed { index, (xFraction, yFraction, phase) ->
+            val center = Offset(xFraction * size.width, yFraction * size.height)
+            val glow = 0.55f + 0.45f * sin((phase + twinkle.value) * 2f * Math.PI.toFloat())
+            val color =
+                when (index % 17) {
+                    0 -> NeoBrutalismPalette.Yellow
+                    8 -> NeoBrutalismPalette.Pink
+                    else -> NeoBrutalismPalette.OnDark
+                }
+            val radius = (0.8f + phase * 1.6f) * density
+            drawCircle(
+                color = color.copy(alpha = 0.28f + 0.5f * glow),
+                radius = radius,
+                center = center,
+            )
+            if (index % 9 == 0) {
+                val arm = radius * 3.2f
+                val sparkle = color.copy(alpha = 0.35f + 0.45f * glow)
+                drawLine(sparkle, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), strokeWidth = density)
+                drawLine(sparkle, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), strokeWidth = density)
+            }
+        }
     }
 }

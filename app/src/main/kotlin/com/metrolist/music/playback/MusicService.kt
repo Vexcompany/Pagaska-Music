@@ -80,6 +80,9 @@ import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor
@@ -119,6 +122,10 @@ import com.metrolist.music.constants.AutoplayKey
 import com.metrolist.music.constants.CrossfadeDurationKey
 import com.metrolist.music.constants.CrossfadeEnabledKey
 import com.metrolist.music.constants.CrossfadeGaplessKey
+import com.metrolist.music.constants.DefaultCrossfadeDurationSeconds
+import com.metrolist.music.constants.DefaultCrossfadeEnabled
+import com.metrolist.music.constants.DefaultCrossfadeGapless
+import com.metrolist.music.constants.DefaultLoudnessLevel
 import com.metrolist.music.constants.DisableLoadMoreWhenRepeatAllKey
 import com.metrolist.music.constants.DiscordActivityNameKey
 import com.metrolist.music.constants.DiscordActivityTypeKey
@@ -313,18 +320,39 @@ class MusicService :
     private var wasPlayingBeforeVolumeMute = false
     private var isPausedByVolumeMute = false
 
-    private var crossfadeEnabled = false
-    private var crossfadeDuration = 5000f
-    private var crossfadeGapless = true
+    private var crossfadeEnabled = DefaultCrossfadeEnabled
+    private var crossfadeDuration = DefaultCrossfadeDurationSeconds * 1000f
+    private var crossfadeGapless = DefaultCrossfadeGapless
     private var crossfadeMessage: PlayerMessage? = null
+    private var crossfadePreloadMessage: PlayerMessage? = null
+
+    // Identity of the track the preloaded secondary player is prepared for.
+    // The swap at the fade trigger only happens when all three still match
+    // the live queue; anything else (skip, queue edit, repeat/shuffle
+    // change) discards the preload and the transition stays natural.
+    private var crossfadePreloadSourceMediaId: String? = null
+    private var crossfadePreloadTargetIndex: Int = C.INDEX_UNSET
+    private var crossfadePreloadTargetMediaId: String? = null
+    private var crossfadePreloadGainJob: Job? = null
+
+    // Audio/Video toggle (Irisan 1): per-track, never persisted. The next
+    // track always starts as audio again.
+    val videoModeState = MutableStateFlow(VideoModeState.OFF)
+    val videoModeMediaId = MutableStateFlow<String?>(null)
+    /** Set to the media id whose video resolve/playback failed; UI toasts and clears it. */
+    val videoModeFailedMediaId = MutableStateFlow<String?>(null)
+    private var videoResolveJob: Job? = null
+    private var videoOriginalItem: MediaItem? = null
+    private var videoItemIndex: Int = C.INDEX_UNSET
 
     private val secondaryPlayerListener =
         object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                Timber.tag(TAG).e(error, "Secondary player error")
-                secondaryPlayer?.stop()
-                secondaryPlayer?.clearMediaItems()
-                secondaryPlayer = null
+                Timber.tag(TAG).e(error, "Crossfade preload player error; discarding preload")
+                // The preload failed (e.g. stream resolution): drop it so
+                // the fade trigger falls back to a natural transition on
+                // the current player instead of swapping to a broken one.
+                discardCrossfadePreload()
             }
         }
 
@@ -373,6 +401,134 @@ class MusicService :
     fun setMuted(muted: Boolean) {
         isMuted.value = muted
         applyEffectiveVolume()
+    }
+
+    /**
+     * Audio/Video toggle for the current track. Only video songs
+     * (isVideoSong) can enter video mode; anything else is ignored here
+     * and explained by the UI. Audio keeps playing while the video stream
+     * resolves; failure leaves audio untouched. Switching swaps the item
+     * in place at the same index/position with identical metadata, so
+     * queue, notification, Island and scrobbling see the same song.
+     */
+    fun toggleVideoMode() {
+        if (!::player.isInitialized) return
+        if (videoModeState.value != VideoModeState.OFF) {
+            exitVideoMode(failed = false)
+            return
+        }
+        val metadata = player.currentMediaItem?.metadata ?: return
+        if (!metadata.isVideoSong || metadata.isEpisode) return
+        if (castConnectionHandler?.isCasting?.value == true) return
+        if (isCrossfading || player.playbackState == STATE_IDLE) return
+        val mediaId = metadata.id
+        val index = player.currentMediaItemIndex
+        val originalItem = player.currentMediaItem ?: return
+        videoModeFailedMediaId.value = null
+        videoModeMediaId.value = mediaId
+        videoModeState.value = VideoModeState.LOADING
+        // Crossfade must not swap players under a video surface.
+        scheduleCrossfade()
+        videoResolveJob = scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                YTPlayerUtils.videoResponseForPlayback(mediaId, connectivityManager)
+            }
+            // Track changed (or user toggled back) while resolving: drop it.
+            if (videoModeState.value != VideoModeState.LOADING ||
+                videoModeMediaId.value != mediaId ||
+                player.currentMediaItem?.mediaId != mediaId ||
+                player.currentMediaItemIndex != index
+            ) {
+                // Queue moved under us: never leave the UI stuck on LOADING.
+                if (videoModeState.value == VideoModeState.LOADING &&
+                    videoModeMediaId.value == mediaId
+                ) {
+                    videoModeState.value = VideoModeState.OFF
+                    videoModeMediaId.value = null
+                    scheduleCrossfade()
+                }
+                return@launch
+            }
+            val data = result.getOrNull()
+            if (data == null) {
+                Timber.tag(TAG).w(result.exceptionOrNull(), "Video resolve failed for $mediaId; staying on audio")
+                videoModeState.value = VideoModeState.OFF
+                videoModeMediaId.value = null
+                videoModeFailedMediaId.value = mediaId
+                scheduleCrossfade()
+                return@launch
+            }
+            val position = player.currentPosition
+            val wasPlayWhenReady = player.playWhenReady
+            val extras = Bundle(originalItem.mediaMetadata.extras ?: Bundle())
+            if (data.audioUrl != null) {
+                extras.putString(EXTRA_VIDEO_AUDIO_URL, data.audioUrl)
+            } else {
+                extras.remove(EXTRA_VIDEO_AUDIO_URL)
+            }
+            val videoItem = originalItem.buildUpon()
+                .setUri(data.videoUrl)
+                .setCustomCacheKey(VIDEO_CACHE_KEY_PREFIX + mediaId)
+                .setMediaMetadata(
+                    originalItem.mediaMetadata.buildUpon().setExtras(extras).build(),
+                )
+                .build()
+            videoOriginalItem = originalItem
+            videoItemIndex = index
+            videoModeState.value = VideoModeState.ON
+            player.replaceMediaItem(index, videoItem)
+            player.prepare()
+            player.seekTo(index, position)
+            player.playWhenReady = wasPlayWhenReady
+            Timber.tag(TAG).i(
+                "Video mode ON for $mediaId height=${data.height} muxed=${data.audioUrl == null} at ${position}ms",
+            )
+        }
+    }
+
+    fun clearVideoModeFailure() {
+        videoModeFailedMediaId.value = null
+    }
+
+    /** Leave video mode, restoring the original audio item in place. */
+    private fun exitVideoMode(failed: Boolean) {
+        videoResolveJob?.cancel()
+        videoResolveJob = null
+        val mediaId = videoModeMediaId.value
+        val originalItem = videoOriginalItem
+        // Queue edits can shift indices; locate the video item by its
+        // cache-key marker instead of trusting the stored index.
+        val index = if (mediaId == null) {
+            videoItemIndex
+        } else {
+            (0 until player.mediaItemCount).firstOrNull { i ->
+                player.getMediaItemAt(i).localConfiguration?.customCacheKey ==
+                    VIDEO_CACHE_KEY_PREFIX + mediaId
+            } ?: videoItemIndex
+        }
+        videoModeState.value = VideoModeState.OFF
+        videoModeMediaId.value = null
+        videoOriginalItem = null
+        videoItemIndex = C.INDEX_UNSET
+        if (failed && mediaId != null) {
+            videoModeFailedMediaId.value = mediaId
+        }
+        if (originalItem != null && index != C.INDEX_UNSET &&
+            index in 0 until player.mediaItemCount &&
+            player.getMediaItemAt(index).mediaId == originalItem.mediaId
+        ) {
+            val isCurrent = index == player.currentMediaItemIndex
+            val position = if (isCurrent) player.currentPosition else 0L
+            val wasPlayWhenReady = player.playWhenReady
+            player.replaceMediaItem(index, originalItem)
+            if (isCurrent) {
+                // Required after a playback error; harmless otherwise.
+                player.prepare()
+                player.seekTo(index, position)
+                player.playWhenReady = wasPlayWhenReady
+            }
+        }
+        scheduleCrossfade()
     }
 
     private fun calculateEffectiveVolume(
@@ -449,7 +605,7 @@ class MusicService :
     private var normalizationEnabledCached: Boolean = false
 
     @Volatile
-    private var loudnessLevelCached: LoudnessLevel = LoudnessLevel.BALANCED
+    private var loudnessLevelCached: LoudnessLevel = DefaultLoudnessLevel
 
     private var cachedNormalizationGainMb: Int? = null
     private var cachedNormalizationEnabled: Boolean = false
@@ -551,9 +707,7 @@ class MusicService :
     private val recoveringSongs = Collections.synchronizedSet(mutableSetOf<String>())
 
     private val sessionKey
-        get() = YouTube.dataSyncId.takeIf { !it.isNullOrBlank() }
-            ?: YouTube.visitorData.takeIf { !it.isNullOrBlank() }
-            ?: ""
+        get() = YouTube.visitorData.takeIf { !it.isNullOrBlank() } ?: ""
 
     private fun cacheKey(mediaId: String) = "${sessionKey}:$mediaId"
 
@@ -1041,7 +1195,7 @@ class MusicService :
                 .map { it[AudioNormalizationKey] ?: true }
                 .distinctUntilChanged(),
             dataStore.data
-                .map { prefs -> prefs[LoudnessLevelKey].toEnum(LoudnessLevel.BALANCED) }
+                .map { prefs -> prefs[LoudnessLevelKey].toEnum(DefaultLoudnessLevel) }
                 .distinctUntilChanged(),
         ) { format, normalizeAudio, loudnessLevel ->
             Triple(format, normalizeAudio, loudnessLevel)
@@ -1049,11 +1203,18 @@ class MusicService :
             normalizationEnabledCached = normalizeAudio
             loudnessLevelCached = loudnessLevel
             setupAudioNormalization()
+            // A preloaded next track carries its own gain; recompute it
+            // too when the level/toggle changes under it.
+            val preloadPlayer = secondaryPlayer
+            val preloadTargetId = crossfadePreloadTargetMediaId
+            if (preloadPlayer != null && preloadTargetId != null) {
+                applyCrossfadePreloadNormalization(preloadPlayer, preloadTargetId)
+            }
         }
 
         combine(
             dataStore.data.map { it[AudioOffload] ?: false },
-            dataStore.data.map { it[CrossfadeEnabledKey] ?: false },
+            dataStore.data.map { it[CrossfadeEnabledKey] ?: DefaultCrossfadeEnabled },
         ) { offloadPref, crossfadeEnabled ->
             // Force disable offload if crossfade is enabled to prevent volume ramp issues
             if (crossfadeEnabled) false else offloadPref
@@ -1074,6 +1235,11 @@ class MusicService :
                 }
 
                 Timber.tag("MusicService").i("AudioTrackPlaybackParams changed to: $useAudioTrackParams")
+
+                // The main player is about to be released and rebuilt; a
+                // crossfade preload/fade referencing it must not survive.
+                if (isCrossfading) cancelCrossfadeForManualSeek()
+                discardCrossfadePreload()
 
                 val currentIndex = player.currentMediaItemIndex
                 val currentPosition = player.currentPosition
@@ -1260,9 +1426,9 @@ class MusicService :
         combine(
             dataStore.data.map { prefs ->
                 Triple(
-                    prefs[CrossfadeEnabledKey] ?: false,
-                    prefs[CrossfadeDurationKey] ?: 5f,
-                    prefs[CrossfadeGaplessKey] ?: true,
+                    prefs[CrossfadeEnabledKey] ?: DefaultCrossfadeEnabled,
+                    prefs[CrossfadeDurationKey] ?: DefaultCrossfadeDurationSeconds,
+                    prefs[CrossfadeGaplessKey] ?: DefaultCrossfadeGapless,
                 )
             },
             listenTogetherManager.roomState,
@@ -1273,6 +1439,18 @@ class MusicService :
                 crossfadeEnabled = enabled
                 crossfadeDuration = duration * 1000f // Convert to ms
                 crossfadeGapless = gapless
+                if (!enabled) {
+                    // Turned off (or a Listen Together room started): a
+                    // preloaded next track must not linger or swap in.
+                    // A fade already running is left to finish (<= a few
+                    // seconds) rather than cutting the outro abruptly.
+                    discardCrossfadePreload()
+                }
+                // Apply the new settings to the track already playing,
+                // including rescheduling after leaving a Listen Together
+                // room (previously nothing rescheduled until the next
+                // playback event).
+                scheduleCrossfade()
             }
 
         // Observe and cache common preferences to avoid runBlocking reads in playback callbacks
@@ -1420,7 +1598,10 @@ class MusicService :
         }
     }
 
-    private fun createExoPlayer(prefs: Preferences? = null): ExoPlayer {
+    private fun createExoPlayer(
+        prefs: Preferences? = null,
+        publishToPlayerFlow: Boolean = true,
+    ): ExoPlayer {
         val normalizationProcessor = VolumeNormalizationAudioProcessor().also {
             it.enabled = cachedNormalizationEnabled
             cachedNormalizationGainMb?.let { gain -> it.setTargetGain(gain) }
@@ -1478,14 +1659,14 @@ class MusicService :
 
         if (prefs != null) {
             val offload = prefs[AudioOffload] ?: false
-            val crossfade = prefs[CrossfadeEnabledKey] ?: false
+            val crossfade = prefs[CrossfadeEnabledKey] ?: DefaultCrossfadeEnabled
             player.setOffloadEnabled(if (crossfade) false else offload)
             player.skipSilenceEnabled = prefs[SkipSilenceKey] ?: false
         } else {
             player.apply {
                 runBlocking {
                     val offload = dataStore.get(AudioOffload, false)
-                    val crossfade = dataStore.get(CrossfadeEnabledKey, false)
+                    val crossfade = dataStore.get(CrossfadeEnabledKey, DefaultCrossfadeEnabled)
                     setOffloadEnabled(if (crossfade) false else offload)
                     skipSilenceEnabled = dataStore.get(SkipSilenceKey, false)
                 }
@@ -1493,8 +1674,14 @@ class MusicService :
         }
         player.addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
 
-        // Cleanup handled manually in onDestroy/release
-        _playerFlow.value = player
+        // Cleanup handled manually in onDestroy/release.
+        // The crossfade preload player must NOT be published here: Island,
+        // notification and widget follow playerFlow, and they should only
+        // move to the next track at the actual fade swap, not up to
+        // 10 seconds early while the current track is still playing.
+        if (publishToPlayerFlow) {
+            _playerFlow.value = player
+        }
         return player
     }
 
@@ -1715,7 +1902,20 @@ class MusicService :
         playerInitialized.first { it }
 
         if (player.mediaItemCount > 0) {
-            val items = player.mediaItems
+            // External resumption gets audio items only; a video item
+            // resumed without its surface would play blind.
+            val items = player.mediaItems.map { item ->
+                val key = item.localConfiguration?.customCacheKey
+                if (key != null && key.startsWith(VIDEO_CACHE_KEY_PREFIX)) {
+                    videoOriginalItem?.takeIf { it.mediaId == item.mediaId }
+                        ?: item.buildUpon()
+                            .setUri(item.mediaId)
+                            .setCustomCacheKey(item.mediaId)
+                            .build()
+                } else {
+                    item
+                }
+            }
             val index = player.currentMediaItemIndex.coerceIn(0, items.lastIndex)
             return MediaSession.MediaItemsWithStartPosition(
                 items,
@@ -2448,29 +2648,57 @@ class MusicService :
     private fun seedLoudnessCacheFromPrefs() {
         val prefs = startupPrefs!!
         normalizationEnabledCached = prefs[AudioNormalizationKey] ?: true
-        loudnessLevelCached = prefs[LoudnessLevelKey].toEnum(LoudnessLevel.BALANCED)
+        loudnessLevelCached = prefs[LoudnessLevelKey].toEnum(DefaultLoudnessLevel)
 
         Timber.tag(TAG).d(
             "Seeded loudness cache: normalization=$normalizationEnabledCached, level=$loudnessLevelCached"
         )
     }
 
+    /**
+     * Normalization processors of the audible player(s), excluding the
+     * crossfade preload player: that one already carries the NEXT track's
+     * gain and must not be overwritten with the current track's.
+     */
+    private fun audibleNormalizationProcessors(): List<VolumeNormalizationAudioProcessor> =
+        playerNormalizationProcessors.entries
+            .filter { it.key !== secondaryPlayer }
+            .map { it.value }
+
     private fun applyCachedAudioNormalizationNow() {
         if (isCrossfading) return
         try {
             val gain = cachedNormalizationGainMb
             if (cachedNormalizationEnabled && gain != null) {
-                playerNormalizationProcessors.values.forEach {
+                audibleNormalizationProcessors().forEach {
                     it.setTargetGain(gain)
                     it.enabled = true
                 }
             } else {
-                playerNormalizationProcessors.values.forEach { it.enabled = false }
+                audibleNormalizationProcessors().forEach { it.enabled = false }
             }
         } catch (e: Exception) {
             reportException(e)
-            playerNormalizationProcessors.values.forEach { it.enabled = false }
+            audibleNormalizationProcessors().forEach { it.enabled = false }
         }
+    }
+
+    /**
+     * Measured loudness in LUFS for a track, or null when YouTube gave no
+     * loudness metadata. perceptualLoudnessDb is already in LUFS;
+     * loudnessDb is relative to the -7 LUFS reference, hence the offset.
+     */
+    private fun measuredLufs(
+        perceptualLoudnessDb: Double?,
+        loudnessDb: Double?,
+    ): Double? =
+        perceptualLoudnessDb
+            ?: loudnessDb?.let { it + LoudnessLevel.AGGRESSIVE.targetLufs }
+
+    /** Gain in millibels that moves [measuredLufs] to the selected target. */
+    private fun normalizationGainMb(measuredLufs: Double): Int {
+        val targetGain = ((loudnessLevelCached.targetLufs - measuredLufs) * 100.0).toInt()
+        return targetGain.coerceIn(MIN_GAIN_MB, MAX_GAIN_MB)
     }
 
     private fun setupAudioNormalization() {
@@ -2490,12 +2718,10 @@ class MusicService :
                         database.format(currentMediaId).first()
                     }
 
-                    val targetLufs = loudnessLevelCached.targetLufs
-
                     Timber.tag(TAG).d("Audio normalization enabled: $normalizeAudio")
                     
-                    val measuredLufs: Double? = format?.perceptualLoudnessDb
-                        ?: format?.loudnessDb?.let { it + LoudnessLevel.AGGRESSIVE.targetLufs }
+                    val measuredLufs: Double? =
+                        measuredLufs(format?.perceptualLoudnessDb, format?.loudnessDb)
 
                     withContext(Dispatchers.Main) {
                         if (!isActive || requestGeneration != loudnessSetupGeneration) return@withContext
@@ -2503,9 +2729,7 @@ class MusicService :
 
                         when {
                             measuredLufs != null -> {
-                                val loudnessDb = measuredLufs - targetLufs
-                                val targetGain = (-loudnessDb * 100.0).toInt()
-                                val clampedGain = targetGain.coerceIn(MIN_GAIN_MB, MAX_GAIN_MB)
+                                val clampedGain = normalizationGainMb(measuredLufs)
 
                                 cachedNormalizationGainMb = clampedGain
                                 cachedNormalizationEnabled = true
@@ -2515,7 +2739,7 @@ class MusicService :
                                         it.enabled = true
                                     }
                                 } else {
-                                    playerNormalizationProcessors.values.forEach {
+                                    audibleNormalizationProcessors().forEach {
                                         it.setTargetGain(clampedGain)
                                         it.enabled = true
                                     }
@@ -2531,19 +2755,36 @@ class MusicService :
                                 Timber.tag(TAG).d("Loudness row not ready yet; disabling normalization instead of keeping the previous song's gain")
                                 cachedNormalizationGainMb = 0
                                 cachedNormalizationEnabled = false
-                                if (isCrossfading) return@withContext
-                                playerNormalizationProcessors.values.forEach {
-                                    it.setTargetGain(0)
-                                    it.enabled = false
+                                if (isCrossfading) {
+                                    // Only the incoming track loses its gain;
+                                    // the fading track keeps its own until
+                                    // cleanup. (Previously this returned
+                                    // early and the incoming track played
+                                    // with the previous track's gain.)
+                                    playerNormalizationProcessors[player]?.let {
+                                        it.setTargetGain(0)
+                                        it.enabled = false
+                                    }
+                                } else {
+                                    audibleNormalizationProcessors().forEach {
+                                        it.setTargetGain(0)
+                                        it.enabled = false
+                                    }
                                 }
                             }
                             else -> {
                                 cachedNormalizationGainMb = 0
                                 cachedNormalizationEnabled = false
-                                if (isCrossfading) return@withContext
-                                playerNormalizationProcessors.values.forEach {
-                                    it.setTargetGain(0)
-                                    it.enabled = false
+                                if (isCrossfading) {
+                                    playerNormalizationProcessors[player]?.let {
+                                        it.setTargetGain(0)
+                                        it.enabled = false
+                                    }
+                                } else {
+                                    audibleNormalizationProcessors().forEach {
+                                        it.setTargetGain(0)
+                                        it.enabled = false
+                                    }
                                 }
                             }
                         }
@@ -2666,6 +2907,28 @@ class MusicService :
         mediaItem: MediaItem?,
         reason: Int,
     ) {
+        // Video mode is per-track: a different track starts as audio again,
+        // and the video item left behind in the queue is restored so its
+        // expiring URL is never replayed. Repeat-one keeps the video.
+        val activeVideoId = videoModeMediaId.value
+        val isVideoItem = mediaItem?.localConfiguration?.customCacheKey
+            ?.startsWith(VIDEO_CACHE_KEY_PREFIX) == true
+        if (activeVideoId != null &&
+            (mediaItem?.mediaId != activeVideoId ||
+                (videoModeState.value == VideoModeState.ON && !isVideoItem))
+        ) {
+            exitVideoMode(failed = false)
+        }
+        // Manual skip / new queue while a fade is running: end the fade
+        // now so the old track's outro does not play over the destination.
+        // The crossfade swap itself re-fires this with reason AUTO, so it
+        // never cancels its own fade.
+        if (isCrossfading &&
+            (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        ) {
+            cancelCrossfadeForManualSeek()
+        }
         // The track that was playing before this transition only gets marked as
         // "fully cached" if it advanced AUTOmatically (i.e. it actually finished),
         // never on a manual skip/seek. lastTransitionedMediaId must be read BEFORE
@@ -2675,6 +2938,7 @@ class MusicService :
                 scope.launch(Dispatchers.IO) { markCachedIfFullyDownloaded(previousId) }
             }
         }
+        val previousTransitionedMediaId = lastTransitionedMediaId
         lastTransitionedMediaId = mediaItem?.mediaId
 
         previousEpisodeId?.let { episodeId ->
@@ -2709,9 +2973,15 @@ class MusicService :
 
         setupAudioNormalization()
 
-        scrobbleManager?.onSongStop()
-        if (player.playWhenReady && player.playbackState == Player.STATE_READY) {
-            scrobbleManager?.onSongStart(player.currentMetadata, duration = player.duration)
+        // Same-song item swap (Audio/Video toggle) is not a new song.
+        val isSameSongSwap = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+            mediaItem?.mediaId != null &&
+            mediaItem.mediaId == previousTransitionedMediaId
+        if (!isSameSongSwap) {
+            scrobbleManager?.onSongStop()
+            if (player.playWhenReady && player.playbackState == Player.STATE_READY) {
+                scrobbleManager?.onSongStart(player.currentMetadata, duration = player.duration)
+            }
         }
 
         // Skip if this change was triggered by Cast sync (to prevent loops)
@@ -3113,6 +3383,17 @@ class MusicService :
         }
 
         val mediaId = player.currentMediaItem?.mediaId
+        // A video stream failure must never take the song down with it:
+        // fall back to the original audio item at the same position.
+        // Deliberately no markStreamClientFailed here; the audio client
+        // that served this song is healthy.
+        if (videoModeState.value == VideoModeState.ON &&
+            mediaId != null && mediaId == videoModeMediaId.value
+        ) {
+            Timber.tag(TAG).w(error, "Video playback failed for $mediaId; falling back to audio")
+            exitVideoMode(failed = true)
+            return
+        }
         val failedStreamClientId = mediaId?.let(songUrlClientIdCache::get)
         Timber
             .tag(TAG)
@@ -3627,24 +3908,26 @@ class MusicService :
      * switch then applies to the next chunk read, without recreating the player or the media source
      * factory.
      */
+    private fun createUpstreamDataSourceFactory(): DataSource.Factory =
+        DefaultDataSource.Factory(
+            this,
+            OkHttpDataSource.Factory(
+                OkHttpClient
+                    .Builder()
+                    .proxy(YouTube.proxy)
+                    .proxyAuthenticator { _, response ->
+                        YouTube.proxyAuth?.let { auth ->
+                            response.request
+                                .newBuilder()
+                                .header("Proxy-Authorization", auth)
+                                .build()
+                        } ?: response.request
+                    }.build(),
+            ),
+        )
+
     private fun createCacheDataSource(): DataSource.Factory {
-        val upstreamFactory =
-            DefaultDataSource.Factory(
-                this,
-                OkHttpDataSource.Factory(
-                    OkHttpClient
-                        .Builder()
-                        .proxy(YouTube.proxy)
-                        .proxyAuthenticator { _, response ->
-                            YouTube.proxyAuth?.let { auth ->
-                                response.request
-                                    .newBuilder()
-                                    .header("Proxy-Authorization", auth)
-                                    .build()
-                            } ?: response.request
-                        }.build(),
-                ),
-            )
+        val upstreamFactory = createUpstreamDataSourceFactory()
 
         val playerCacheFactory =
             CacheDataSource
@@ -4001,6 +4284,11 @@ class MusicService :
 
     private fun createDataSourceFactory(): DataSource.Factory {
         return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
+            // Already-resolved http(s) URIs (video mode) pass through
+            // untouched; audio items carry the bare media id as URI.
+            if (dataSpec.uri.scheme == "http" || dataSpec.uri.scheme == "https") {
+                return@Factory dataSpec
+            }
             val mediaId = dataSpec.key ?: error("No media id")
 
             val shouldBypassCache = bypassCacheForQualityChange.contains(mediaId)
@@ -4157,13 +4445,36 @@ class MusicService :
         }
     }
 
-    private fun createMediaSourceFactory() =
-        DefaultMediaSourceFactory(
-            createDataSourceFactory(),
-            ExtractorsFactory {
-                arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor())
-            },
+    private fun createMediaSourceFactory(): MediaSource.Factory {
+        val extractorsFactory = ExtractorsFactory {
+            arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor())
+        }
+        val defaultFactory = DefaultMediaSourceFactory(createDataSourceFactory(), extractorsFactory)
+        // Video items stream direct, never through the song caches: a
+        // 720p file must not evict audio or be served as audio later.
+        val videoFactory = ProgressiveMediaSource.Factory(
+            createUpstreamDataSourceFactory(),
+            extractorsFactory,
         )
+        return object : MediaSource.Factory {
+            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+                val cacheKey = mediaItem.localConfiguration?.customCacheKey
+                if (cacheKey == null || !cacheKey.startsWith(VIDEO_CACHE_KEY_PREFIX)) {
+                    return defaultFactory.createMediaSource(mediaItem)
+                }
+                val videoSource = videoFactory.createMediaSource(mediaItem)
+                val audioUrl = mediaItem.mediaMetadata.extras
+                    ?.getString(EXTRA_VIDEO_AUDIO_URL)
+                    ?: return videoSource
+                return MergingMediaSource(
+                    videoSource,
+                    videoFactory.createMediaSource(MediaItem.fromUri(audioUrl)),
+                )
+            }
+
+            override fun getSupportedTypes(): IntArray = defaultFactory.supportedTypes
+        }
+    }
 
     private fun createRenderersFactory(
         normalizationProcessor: VolumeNormalizationAudioProcessor,
@@ -4521,6 +4832,17 @@ class MusicService :
         closeAudioEffectSession()
         mediaLibrarySessionCallback.release()
         mediaSession?.release()
+        crossfadeMessage?.cancel()
+        crossfadePreloadMessage?.cancel()
+        crossfadeJob?.cancel()
+        discardCrossfadePreload()
+        fadingPlayer?.let {
+            playerNormalizationProcessors.remove(it)
+            playerSilenceProcessors.remove(it)
+            it.release()
+        }
+        fadingPlayer = null
+        isCrossfading = false
         player.removeListener(this)
         sleepTimer?.let { player.removeListener(it) }
         playerNormalizationProcessors.remove(player)
@@ -4992,29 +5314,121 @@ class MusicService :
         reason: Int,
     ) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            // Manual skip/seek: a running fade must not let the old track's
+            // outro play over the seek destination, and a preload prepared
+            // for the previous queue position is stale.
+            if (isCrossfading) {
+                cancelCrossfadeForManualSeek()
+            } else if (secondaryPlayer != null &&
+                crossfadePreloadSourceMediaId != player.currentMediaItem?.mediaId
+            ) {
+                discardCrossfadePreload()
+            }
             scheduleCrossfade()
         }
+    }
+
+    /**
+     * Index the crossfade would fade into, or [C.INDEX_UNSET] when there is
+     * no next track. Repeat-one fades back into the same track.
+     */
+    private fun crossfadeTargetIndex(): Int =
+        if (player.repeatMode == REPEAT_MODE_ONE) {
+            player.currentMediaItemIndex
+        } else {
+            player.nextMediaItemIndex
+        }
+
+    /**
+     * Whether a natural-transition crossfade is allowed for the track now
+     * playing. Manual skips never crossfade; they stay instant.
+     */
+    private fun isCrossfadeEligible(): Boolean {
+        if (videoModeState.value != VideoModeState.OFF) return false
+        if (!crossfadeEnabled || crossfadeDuration <= 0f) return false
+        val duration = player.duration
+        if (duration == C.TIME_UNSET) return false
+        // Very short tracks (interludes, jingles) and episodes/podcasts are
+        // never faded: a 2 second overlap would eat a large share of a
+        // short track and cut spoken outro/intro.
+        if (duration < CROSSFADE_MIN_TRACK_MS || duration <= crossfadeDuration.toLong()) return false
+        if (player.currentMediaItem?.metadata?.isEpisode == true) return false
+        val targetIndex = crossfadeTargetIndex()
+        if (targetIndex == C.INDEX_UNSET || targetIndex !in 0 until player.mediaItemCount) return false
+        if (player.getMediaItemAt(targetIndex).metadata?.isEpisode == true) return false
+        if (crossfadeGapless && player.repeatMode != REPEAT_MODE_ONE && isNextItemGapless()) return false
+        val timer = sleepTimer
+        if (timer != null && timer.isActive && timer.pauseWhenSongEnd) return false
+        return true
     }
 
     private fun scheduleCrossfade() {
         crossfadeMessage?.cancel()
         crossfadeMessage = null
-        
-        val mediaCrossfadeDuration = crossfadeDuration.toLong()
+        crossfadePreloadMessage?.cancel()
+        crossfadePreloadMessage = null
 
-        if (!crossfadeEnabled || crossfadeDuration <= 0f || player.duration == C.TIME_UNSET || player.duration <= mediaCrossfadeDuration) return
-        if (crossfadeGapless && isNextItemGapless()) return
-        if (!player.hasNextMediaItem() && player.repeatMode != REPEAT_MODE_ONE) return
+        if (!::player.isInitialized) return
 
-        val triggerTime = player.duration - mediaCrossfadeDuration
-        val mediaTimeRemaining = triggerTime - player.currentPosition
-        if (mediaTimeRemaining <= 0) return
+        if (!isCrossfadeEligible()) {
+            // Settings changed, gapless album, short track, episode, sleep
+            // timer pause-at-end, ...: no fade is coming, so a preload
+            // prepared earlier must not linger.
+            if (!isCrossfading) discardCrossfadePreload()
+            return
+        }
 
-        val targetMediaId = player.currentMediaItem?.mediaId
+        val targetIndex = crossfadeTargetIndex()
+        val targetMediaId = player.getMediaItemAt(targetIndex).mediaId
+        if (secondaryPlayer != null &&
+            (crossfadePreloadSourceMediaId != player.currentMediaItem?.mediaId ||
+                crossfadePreloadTargetIndex != targetIndex ||
+                crossfadePreloadTargetMediaId != targetMediaId)
+        ) {
+            // Queue/repeat/shuffle changed under the preload: it no longer
+            // matches what will actually play next.
+            discardCrossfadePreload()
+        }
+
+        val fadeMs = crossfadeDuration.toLong()
+        val triggerTime = player.duration - fadeMs
+        if (player.currentPosition >= triggerTime) {
+            // Already inside the fade window (e.g. seeked into it): no
+            // crossfade for this transition, same as before. The preload,
+            // if any, is dropped so the natural transition is clean.
+            if (!isCrossfading) discardCrossfadePreload()
+            return
+        }
+
+        val sourceMediaId = player.currentMediaItem?.mediaId
+
+        // Preload is deliberately decoupled from the fade length: the next
+        // track gets up to CROSSFADE_PRELOAD_MS to resolve its stream and
+        // buffer, while the audible overlap stays at the configured fade
+        // (2 seconds by default). Without this, a 2 second fade would also
+        // be the entire loading budget and uncached streams would still
+        // gap. A user-chosen fade longer than the preload window preloads
+        // earlier still, so the ready-gate at the trigger can pass. If the
+        // track is already inside the preload window (short track, late
+        // schedule, seek), preload right away.
+        val preloadLeadMs = maxOf(CROSSFADE_PRELOAD_MS, fadeMs + 5_000L)
+        val preloadTime = (player.duration - preloadLeadMs).coerceAtLeast(0L)
+        if (player.currentPosition >= preloadTime) {
+            prepareCrossfadePreload()
+        } else {
+            crossfadePreloadMessage = player.createMessage { _, _ ->
+                if (player.currentMediaItem?.mediaId == sourceMediaId) {
+                    prepareCrossfadePreload()
+                }
+            }.apply {
+                setLooper(Looper.getMainLooper())
+                setPosition(preloadTime)
+                send()
+            }
+        }
 
         crossfadeMessage = player.createMessage { _, _ ->
-            val timer = sleepTimer
-            if (player.isPlaying && player.currentMediaItem?.mediaId == targetMediaId && (timer == null || !timer.pauseWhenSongEnd)) {
+            if (player.isPlaying && player.currentMediaItem?.mediaId == sourceMediaId) {
                 startCrossfade()
             }
         }.apply {
@@ -5032,59 +5446,194 @@ class MusicService :
         return current.albumTitle != null && current.albumTitle == next.albumTitle
     }
 
-    private fun startCrossfade() {
-        if (isCrossfading) return
+    /**
+     * Builds the secondary player for the next track and prepares it
+     * silently (volume 0, playWhenReady false). Nothing audible or visible
+     * changes yet: playerFlow/metadata stay on the current track until
+     * [startCrossfade] actually swaps.
+     */
+    private fun prepareCrossfadePreload() {
+        if (isCrossfading || !isCrossfadeEligible()) return
+        // Paused near the end of a track: do not hold a second buffered
+        // player (and its network wake lock) indefinitely. Resuming
+        // re-runs scheduleCrossfade() via onEvents, which preloads then.
+        if (!player.playWhenReady) return
 
+        val targetIndex = crossfadeTargetIndex()
+        val sourceMediaId = player.currentMediaItem?.mediaId
+        val targetMediaId = player.getMediaItemAt(targetIndex).mediaId
 
+        if (secondaryPlayer != null &&
+            crossfadePreloadSourceMediaId == sourceMediaId &&
+            crossfadePreloadTargetIndex == targetIndex &&
+            crossfadePreloadTargetMediaId == targetMediaId
+        ) {
+            return // Already preloaded for exactly this transition.
+        }
+        discardCrossfadePreload()
 
-        // Preserve player state before creating the secondary player
-        // Use runBlocking to ensure we get the correct state from DataStore
-        val savedRepeatMode = runBlocking { dataStore.get(RepeatModeKey, REPEAT_MODE_OFF) }
-        val savedShuffleEnabled = runBlocking { dataStore.get(ShuffleModeKey, false) }
-
-        // For repeat-one, crossfade back into the same track
-        val targetIndex =
-            if (savedRepeatMode == REPEAT_MODE_ONE) {
-                player.currentMediaItemIndex
-            } else {
-                player.nextMediaItemIndex
-            }
-        if (targetIndex == C.INDEX_UNSET) return
-
-        secondaryPlayer = createExoPlayer()
-        val secPlayer = secondaryPlayer!!
+        val secPlayer = createExoPlayer(publishToPlayerFlow = false)
+        secondaryPlayer = secPlayer
+        crossfadePreloadSourceMediaId = sourceMediaId
+        crossfadePreloadTargetIndex = targetIndex
+        crossfadePreloadTargetMediaId = targetMediaId
         secPlayer.addListener(secondaryPlayerListener)
 
-        val itemCount = player.mediaItemCount
-        val items = mutableListOf<MediaItem>()
-        for (i in 0 until itemCount) {
-            items.add(player.getMediaItemAt(i))
-        }
-
+        val items = List(player.mediaItemCount) { index -> player.getMediaItemAt(index) }
         secPlayer.setMediaItems(items)
         secPlayer.seekTo(targetIndex, 0)
         secPlayer.volume = 0f
-
-        secPlayer.setPlaybackParameters(player.playbackParameters)
-
-        secPlayer.repeatMode = savedRepeatMode
-        secPlayer.shuffleModeEnabled = savedShuffleEnabled
+        secPlayer.repeatMode = player.repeatMode
+        secPlayer.shuffleModeEnabled = player.shuffleModeEnabled
         secPlayer.playbackParameters = player.playbackParameters
+        // Prepare only: stream resolution and buffering happen now, audio
+        // starts at the fade trigger if (and only if) it is ready.
+        secPlayer.playWhenReady = false
 
         try {
             secPlayer.prepare()
-            secPlayer.playWhenReady = true
         } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to prepare secondary player for crossfade")
-            playerNormalizationProcessors.remove(secPlayer)
-            secPlayer.release()
-            secondaryPlayer = null
+            Timber.tag(TAG).e(e, "Failed to prepare crossfade preload player")
+            discardCrossfadePreload()
             return
         }
 
+        applyCrossfadePreloadNormalization(secPlayer, targetMediaId)
+    }
+
+    /**
+     * Gives the preload player the NEXT track's loudness gain before it
+     * becomes audible, instead of inheriting the current track's gain
+     * (createExoPlayer seeds every processor with the cached gain). When
+     * the next track has no loudness row yet, its normalization stays off
+     * rather than borrowing the current track's boost;
+     * setupAudioNormalization() re-runs after the swap and once the format
+     * row lands.
+     */
+    private fun applyCrossfadePreloadNormalization(
+        secPlayer: ExoPlayer,
+        targetMediaId: String,
+    ) {
+        val processor = playerNormalizationProcessors[secPlayer] ?: return
+        if (!normalizationEnabledCached) {
+            processor.setTargetGain(0)
+            processor.enabled = false
+            return
+        }
+        crossfadePreloadGainJob?.cancel()
+        crossfadePreloadGainJob = scope.launch {
+            val format = withContext(Dispatchers.IO) {
+                database.format(targetMediaId).first()
+            }
+            // The preload may have been discarded, or already swapped in
+            // as the main player, while the format row was loading. Only
+            // apply while this player is still the preload or the player
+            // that just took over for the same track.
+            val stillRelevant =
+                (secondaryPlayer === secPlayer && crossfadePreloadTargetMediaId == targetMediaId) ||
+                    (player === secPlayer && player.currentMediaItem?.mediaId == targetMediaId)
+            if (!stillRelevant) return@launch
+            val measured = measuredLufs(format?.perceptualLoudnessDb, format?.loudnessDb)
+            if (measured != null) {
+                processor.setTargetGain(normalizationGainMb(measured))
+                processor.enabled = true
+            } else {
+                processor.setTargetGain(0)
+                processor.enabled = false
+            }
+        }
+    }
+
+    /** Releases the preload player (if any) and clears its identity. */
+    private fun discardCrossfadePreload() {
+        crossfadePreloadGainJob?.cancel()
+        crossfadePreloadGainJob = null
+        crossfadePreloadSourceMediaId = null
+        crossfadePreloadTargetIndex = C.INDEX_UNSET
+        crossfadePreloadTargetMediaId = null
+        val secPlayer = secondaryPlayer ?: return
+        secondaryPlayer = null
+        secPlayer.removeListener(secondaryPlayerListener)
+        playerNormalizationProcessors.remove(secPlayer)
+        playerSilenceProcessors.remove(secPlayer)
+        try {
+            secPlayer.stop()
+            secPlayer.clearMediaItems()
+            secPlayer.release()
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Failed to release crossfade preload player")
+        }
+    }
+
+    /**
+     * Cancels a running fade because the user skipped/seeked: the fading
+     * track is released immediately so its outro cannot play over the
+     * destination, and the destination returns to full effective volume.
+     */
+    private fun cancelCrossfadeForManualSeek() {
+        if (!isCrossfading) return
+        crossfadeJob?.cancel()
+        crossfadeJob = null
+        val fadingSessionId = fadingPlayer?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+        // Do not re-apply the cached gain here: it belongs to the track
+        // that was fading in, not necessarily to the seek destination.
+        // setupAudioNormalization() runs for the destination via
+        // onMediaItemTransition.
+        cleanupCrossfade(
+            fadingPlayerSessionId = fadingSessionId,
+            applyCachedNormalization = false,
+        )
+    }
+
+    private fun startCrossfade() {
+        if (isCrossfading) return
+
+        if (!isCrossfadeEligible()) {
+            discardCrossfadePreload()
+            return
+        }
+
+        val targetIndex = crossfadeTargetIndex()
+        val targetMediaId = player.getMediaItemAt(targetIndex).mediaId
+        val secPlayer = secondaryPlayer
+
+        // Swap gate: only fade when the preloaded player is fully ready
+        // for exactly the track that is about to play. Otherwise cancel
+        // the crossfade and let the current player transition naturally
+        // (ExoPlayer prepares the next item itself), which is never worse
+        // than crossfade being off. Previously the swap happened
+        // unconditionally, so a slow stream turned into silence with the
+        // UI already showing the next track.
+        if (secPlayer == null ||
+            crossfadePreloadSourceMediaId != player.currentMediaItem?.mediaId ||
+            crossfadePreloadTargetIndex != targetIndex ||
+            crossfadePreloadTargetMediaId != targetMediaId ||
+            secPlayer.currentMediaItem?.mediaId != targetMediaId ||
+            secPlayer.shuffleModeEnabled != player.shuffleModeEnabled ||
+            secPlayer.repeatMode != player.repeatMode ||
+            secPlayer.playbackState != Player.STATE_READY
+        ) {
+            Timber.tag(TAG).d(
+                "Crossfade cancelled: preload not ready " +
+                    "(state=${secPlayer?.playbackState}); natural transition instead",
+            )
+            discardCrossfadePreload()
+            return
+        }
+
+        crossfadePreloadGainJob?.cancel()
+        crossfadePreloadGainJob = null
+        crossfadePreloadSourceMediaId = null
+        crossfadePreloadTargetIndex = C.INDEX_UNSET
+        crossfadePreloadTargetMediaId = null
+
+        secPlayer.volume = 0f
+        secPlayer.playbackParameters = player.playbackParameters
+        secPlayer.playWhenReady = true
+
         performCrossfadeSwap()
 
-        if (savedShuffleEnabled) {
+        if (player.shuffleModeEnabled) {
             val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
             applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
         }
@@ -5200,8 +5749,14 @@ class MusicService :
             }
     }
 
-    private fun cleanupCrossfade(fadingPlayerSessionId: Int = C.AUDIO_SESSION_ID_UNSET) {
-        fadingPlayer?.let { playerNormalizationProcessors.remove(it) }
+    private fun cleanupCrossfade(
+        fadingPlayerSessionId: Int = C.AUDIO_SESSION_ID_UNSET,
+        applyCachedNormalization: Boolean = true,
+    ) {
+        fadingPlayer?.let {
+            playerNormalizationProcessors.remove(it)
+            playerSilenceProcessors.remove(it)
+        }
         fadingPlayer?.stop()
         fadingPlayer?.clearMediaItems()
         fadingPlayer?.release()
@@ -5210,7 +5765,9 @@ class MusicService :
         applyEffectiveVolume()
         sleepTimer?.notifySongTransition()
 
-        applyCachedAudioNormalizationNow()
+        if (applyCachedNormalization) {
+            applyCachedAudioNormalizationNow()
+        }
 
         if (fadingPlayerSessionId != C.AUDIO_SESSION_ID_UNSET && fadingPlayerSessionId > 0) {
             closeAudioEffectSession(sessionIdOverride = fadingPlayerSessionId, clearNormalizationCache = true)
@@ -5242,10 +5799,28 @@ class MusicService :
         const val MAX_CONSECUTIVE_ERR = 5
         const val MAX_RETRY_COUNT = 10
 
-        private const val MAX_GAIN_MB = 300 // Maximum gain in millibels (3 dB)
+        // Maximum boost in millibels (6 dB). Raised from 3 dB: with the
+        // processor's hidden +4 dB makeup gone, a 3 dB cap would leave
+        // quiet tracks well under the -11 LUFS target. Peaks pushed over
+        // full scale by the boost are soft-limited in the processor
+        // instead of hard-clipped.
+        private const val MAX_GAIN_MB = 600
         private const val MIN_GAIN_MB = -1500 // Minimum gain in millibels (-15 dB)
 
+        // How long before the track ends the next track starts preloading
+        // on the secondary player (silent, playWhenReady false). Decoupled
+        // from the audible fade length so a short 2 second fade still
+        // gives an uncached stream ~10 seconds to become ready.
+        private const val CROSSFADE_PRELOAD_MS = 10_000L
+
+        // Tracks shorter than this are never crossfaded.
+        private const val CROSSFADE_MIN_TRACK_MS = 15_000L
+
         private const val TAG = "MusicService"
+
+        // Video-mode item markers (see toggleVideoMode).
+        private const val VIDEO_CACHE_KEY_PREFIX = "pagaska-video:"
+        private const val EXTRA_VIDEO_AUDIO_URL = "pagaska_video_audio_url"
 
         @Volatile
         var isRunning = false

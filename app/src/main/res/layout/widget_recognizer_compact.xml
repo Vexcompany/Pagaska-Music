@@ -20,6 +20,8 @@
         android:layout_width="44dp"
         android:layout_height="44dp"
         android:scaleType="centerCrop"
+        android:padding="2dp"
+        android:background="@drawable/widget_cover_frame"
         android:visibility="gone"
         android:contentDescription="@string/album_art" />
 

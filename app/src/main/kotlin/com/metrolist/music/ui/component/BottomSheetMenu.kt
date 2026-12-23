@@ -39,6 +39,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.isPagaskaDarkTheme
 
 val LocalMenuState = compositionLocalOf { MenuState() }
 
@@ -126,6 +129,10 @@ fun BottomSheetMenu(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 
     AnimatedBottomSheet(
+        shape = RoundedCornerShape(
+            topStart = NeoBrutalismMetrics.Corner,
+            topEnd = NeoBrutalismMetrics.Corner,
+        ),
         isVisible = state.isVisible,
         onDismissRequest = {
             focusManager.clearFocus()
@@ -140,7 +147,13 @@ fun BottomSheetMenu(
                     .padding(vertical = 12.dp)
                     .size(width = 40.dp, height = 4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                    .background(
+                                if (isPagaskaDarkTheme()) {
+                                    NeoBrutalismPalette.OnDark
+                                } else {
+                                    NeoBrutalismPalette.Ink
+                                },
+                            )
             )
         },
         modifier = modifier.fillMaxHeight()

@@ -5,7 +5,10 @@
 
 package com.metrolist.music.ui.screens.settings
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.height
@@ -23,6 +26,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +49,10 @@ import com.metrolist.music.constants.AutoDownloadOnLikeKey
 import com.metrolist.music.constants.CrossfadeDurationKey
 import com.metrolist.music.constants.CrossfadeEnabledKey
 import com.metrolist.music.constants.CrossfadeGaplessKey
+import com.metrolist.music.constants.DefaultCrossfadeDurationSeconds
+import com.metrolist.music.constants.DefaultCrossfadeEnabled
+import com.metrolist.music.constants.DefaultCrossfadeGapless
+import com.metrolist.music.constants.DefaultLoudnessLevel
 import com.metrolist.music.constants.AutoLoadMoreKey
 import com.metrolist.music.constants.AutoRadioQueueKey
 import com.metrolist.music.constants.AutoSkipNextOnErrorKey
@@ -91,26 +99,40 @@ import com.metrolist.music.constants.SleepTimerFadeOutKey
 import com.metrolist.music.constants.SleepTimerStopAfterCurrentSongKey
 import com.metrolist.music.ui.utils.getLoudnessLevelLabel
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerSettings(
-    navController: NavController
+    navController: NavController,
+    highlight: String? = null,
 ) {
+    // Top Feature deep link (alarm + sleep timer): scroll to the sleep
+    // timer group (the alarm section sits right below it) and mark its
+    // first row yellow for a few seconds.
+    var highlightActive by remember(highlight) { mutableStateOf(highlight != null) }
+    val alarmSleepHighlightRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(highlight) {
+        if (highlight == "alarm_sleep") {
+            kotlinx.coroutines.delay(350)
+            alarmSleepHighlightRequester.bringIntoView()
+            kotlinx.coroutines.delay(4500)
+            highlightActive = false
+        }
+    }
     val (audioQuality, onAudioQualityChange) = rememberEnumPreference(
         AudioQualityKey,
         defaultValue = AudioQuality.AUTO
     )
     val (crossfadeEnabled, onCrossfadeEnabledChange) = rememberPreference(
         CrossfadeEnabledKey,
-        defaultValue = false
+        defaultValue = DefaultCrossfadeEnabled
     )
     val (crossfadeDuration, onCrossfadeDurationChange) = rememberPreference(
         CrossfadeDurationKey,
-        defaultValue = 5f
+        defaultValue = DefaultCrossfadeDurationSeconds
     )
     val (crossfadeGapless, onCrossfadeGaplessChange) = rememberPreference(
         CrossfadeGaplessKey,
-        defaultValue = true
+        defaultValue = DefaultCrossfadeGapless
     )
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(
         PersistentQueueKey,
@@ -131,7 +153,7 @@ fun PlayerSettings(
 
     val (loudnessLevel, onLoudnessLevelChange) = rememberEnumPreference(
         LoudnessLevelKey,
-        defaultValue = LoudnessLevel.BALANCED,
+        defaultValue = DefaultLoudnessLevel,
     )
 
     val (audioOffload, onAudioOffloadChange) = rememberPreference(
@@ -642,10 +664,12 @@ fun PlayerSettings(
         }
 
         Material3SettingsGroup(
+            modifier = Modifier.bringIntoViewRequester(alarmSleepHighlightRequester),
             title = stringResource(R.string.sleep_timer),
             items = buildList {
                 add(
                     Material3SettingsItem(
+                        isHighlighted = highlightActive && highlight == "alarm_sleep",
                         icon = painterResource(R.drawable.time_auto),
                         title = { Text(stringResource(R.string.enable_automatic_sleeptimer)) },
                         description = { Text(stringResource(R.string.sleeptimer_description)) },

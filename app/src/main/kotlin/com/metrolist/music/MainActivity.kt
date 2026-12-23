@@ -129,16 +129,22 @@ import coil3.toBitmap
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.models.WatchEndpoint
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.metrolist.music.constants.AccountChannelHandleKey
+import com.metrolist.music.constants.AccountEmailKey
+import com.metrolist.music.constants.AccountNameKey
 import com.metrolist.music.constants.AppBarHeight
 import com.metrolist.music.constants.AppLanguageKey
 import com.metrolist.music.constants.CheckForUpdatesKey
 import com.metrolist.music.constants.DarkModeKey
+import com.metrolist.music.constants.DataSyncIdKey
 import com.metrolist.music.constants.DefaultOpenTabKey
 import com.metrolist.music.constants.DisableScreenshotKey
 import com.metrolist.music.constants.DynamicThemeKey
 import com.metrolist.music.constants.EnableHighRefreshRateKey
 import com.metrolist.music.constants.EnableLandscapeScalingKey
 import com.metrolist.music.constants.ExperimentalLyricsKey
+import com.metrolist.music.constants.InnerTubeCookieKey
 import com.metrolist.music.constants.LastSeenVersionKey
 import com.metrolist.music.constants.ListenTogetherInTopBarKey
 import com.metrolist.music.profile.LocalProfile
@@ -159,6 +165,8 @@ import com.metrolist.music.constants.SlimNavBarHeight
 import com.metrolist.music.constants.SlimNavBarKey
 import com.metrolist.music.constants.StopMusicOnTaskClearKey
 import com.metrolist.music.constants.UpdateNotificationsEnabledKey
+import com.metrolist.music.constants.UseLoginForBrowse
+import com.metrolist.music.constants.YtmSyncKey
 import com.metrolist.music.constants.UseNewMiniPlayerDesignKey
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.SearchHistory
@@ -228,6 +236,13 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_WIDGET_TARGET = "com.metrolist.music.action.OPEN_WIDGET_TARGET"
         const val EXTRA_AUTO_START_RECOGNITION = "auto_start_recognition"
         const val EXTRA_WIDGET_TARGET_TYPE = "widget_target_type"
+
+        // Last update version a notification was already posted for,
+        // so the update notification sounds once per version instead
+        // of on every cold start. (Lives here until PreferenceKeys
+        // gains a home for it.)
+        private val LastNotifiedUpdateVersionKey =
+            stringPreferencesKey("lastNotifiedUpdateVersion")
         const val EXTRA_WIDGET_TARGET_ID = "widget_target_id"
         const val ACTION_OPEN_MEMORY = "com.metrolist.music.action.OPEN_MEMORY"
         const val EXTRA_MEMORY_EPOCH_DAY = "memory_epoch_day"
@@ -447,7 +462,24 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             safeDataStoreEdit { settings ->
                 settings[LastSeenVersionKey] = BuildConfig.VERSION_NAME
+                // YouTube Music login is removed: forget any cookie /
+                // token / account identity an older version stored, so
+                // an upgraded install cannot keep syncing an account
+                // behind the user's back. visitorData is deliberately
+                // kept — anonymous browsing still needs it.
+                settings.remove(InnerTubeCookieKey)
+                settings.remove(DataSyncIdKey)
+                settings.remove(AccountNameKey)
+                settings.remove(AccountEmailKey)
+                settings.remove(AccountChannelHandleKey)
+                settings[UseLoginForBrowse] = false
+                settings[YtmSyncKey] = false
             }
+            // App's preference collectors propagate the removal into
+            // the InnerTube client; clear the in-memory copy too.
+            YouTube.cookie = null
+            YouTube.dataSyncId = null
+            YouTube.useLoginForBrowse = false
         }
 
         setContent {
@@ -486,7 +518,14 @@ class MainActivity : ComponentActivity() {
                         Updater.checkForUpdate().onSuccess { (releaseInfo, hasUpdate) ->
                             if (releaseInfo != null) {
                                 onLatestVersionNameChange(releaseInfo.versionName)
-                                if (hasUpdate && notifEnabled) {
+                                // Once per version: without this guard
+                                // the notification (and its sound)
+                                // repeats on every cold start until
+                                // the user updates.
+                                val alreadyNotified =
+                                    dataStore.get(LastNotifiedUpdateVersionKey, "") ==
+                                        releaseInfo.versionName
+                                if (hasUpdate && notifEnabled && !alreadyNotified) {
                                     val downloadUrl = Updater.getDownloadUrlForCurrentVariant(releaseInfo)
                                     if (downloadUrl != null) {
                                         val intent = Intent(Intent.ACTION_VIEW, downloadUrl.toUri())
@@ -511,6 +550,12 @@ class MainActivity : ComponentActivity() {
                                             PackageManager.PERMISSION_GRANTED
                                         ) {
                                             NotificationManagerCompat.from(this@MainActivity).notify(1001, notif)
+                                            lifecycleScope.launch(Dispatchers.IO) {
+                                                safeDataStoreEdit { settings ->
+                                                    settings[LastNotifiedUpdateVersionKey] =
+                                                        releaseInfo.versionName
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -713,7 +758,6 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val homeViewModel: HomeViewModel = hiltViewModel()
-                val accountImageUrl by homeViewModel.accountImageUrl.collectAsStateWithLifecycle()
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val (previousTab, setPreviousTab) = rememberSaveable { mutableStateOf("home") }
 
@@ -1088,10 +1132,20 @@ class MainActivity : ComponentActivity() {
                                                         Badge()
                                                     }
                                                 }) {
-                                                    if (accountImageUrl != null) {
+                                                    // My Profile photo (local file),
+                                                    // not a logged-in account avatar:
+                                                    // there is no login anymore.
+                                                    val profilePhoto =
+                                                        remember(showAccountDialog) {
+                                                            LocalProfile.photoFile(this@MainActivity)
+                                                                .takeIf {
+                                                                    LocalProfile.hasPhoto(this@MainActivity)
+                                                                }
+                                                        }
+                                                    if (profilePhoto != null) {
                                                         AsyncImage(
-                                                            model = accountImageUrl,
-                                                            contentDescription = stringResource(R.string.account),
+                                                            model = profilePhoto,
+                                                            contentDescription = stringResource(R.string.profile_title),
                                                             modifier =
                                                                 Modifier
                                                                     .size(24.dp)
@@ -1100,7 +1154,7 @@ class MainActivity : ComponentActivity() {
                                                     } else {
                                                         Icon(
                                                             painter = painterResource(R.drawable.account),
-                                                            contentDescription = stringResource(R.string.account),
+                                                            contentDescription = stringResource(R.string.profile_title),
                                                             modifier = Modifier.size(24.dp),
                                                         )
                                                     }

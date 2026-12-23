@@ -28,12 +28,14 @@ class PlaylistTrackMatcherTest {
         artists: List<String>,
         album: String? = null,
         duration: Int? = 371,
+        musicVideoType: String? = null,
     ) = SongItem(
         id = id,
         title = title,
         artists = artists.map { Artist(name = it, id = null) },
         album = album?.let { Album(name = it, id = "album-$id") },
         duration = duration,
+        musicVideoType = musicVideoType,
         thumbnail = "",
     )
 
@@ -55,7 +57,7 @@ class PlaylistTrackMatcherTest {
             listOf(song("bbbbbbbbbbb", "Membasuh (Karaoke Version)", listOf("Hindia"))),
             BridgeMatchMethod.SEARCH,
         )
-        assertEquals(BridgeMatchStatus.BELOW_THRESHOLD, result.status)
+        assertEquals(BridgeMatchStatus.VERSION_REJECTED, result.status)
         assertNull(result.song)
     }
 
@@ -186,6 +188,93 @@ class PlaylistTrackMatcherTest {
             listOf(song("fffffffffff", "Membasuh (Karaoke Version)", listOf("Hindia"), duration = null)),
             BridgeMatchMethod.SEARCH,
         )
-        assertEquals(BridgeMatchStatus.BELOW_THRESHOLD, result.status)
+        assertEquals(BridgeMatchStatus.VERSION_REJECTED, result.status)
+    }
+
+    @Test
+    fun slowedReverbNeverMatchesOriginal() {
+        // Exact title, artist, album, and duration: the old capped penalty
+        // still passed this at 0.72. It must be rejected per track.
+        val result = PlaylistTrackMatcher.evaluate(
+            entry(),
+            listOf(
+                song(
+                    "ooooooooooo",
+                    "Membasuh (slowed + reverb)",
+                    listOf("Hindia"),
+                    "Menari dengan Bayangan",
+                ),
+            ),
+            BridgeMatchMethod.SEARCH,
+        )
+        assertEquals(BridgeMatchStatus.VERSION_REJECTED, result.status)
+        assertNull(result.song)
+        assertTrue(
+            PlaylistTrackMatcher.scoreCandidate(
+                entry(),
+                song("ooooooooooo", "Membasuh (slowed + reverb)", listOf("Hindia")),
+            ) < 0.70,
+        )
+    }
+
+    @Test
+    fun slowedSourceMatchesSlowedCandidate() {
+        val result = PlaylistTrackMatcher.evaluate(
+            entry(title = "Membasuh (Slowed Down)"),
+            listOf(song("ppppppppppp", "Membasuh (slowed + reverb)", listOf("Hindia"))),
+            BridgeMatchMethod.SEARCH,
+        )
+        assertEquals(BridgeMatchStatus.MATCHED, result.status)
+    }
+
+    @Test
+    fun clearWinnerIsNotAmbiguous() {
+        // Perfect album match vs a near-perfect re-release: a clear winner,
+        // not an ambiguity, even though the gap is under the old 0.03.
+        val result = PlaylistTrackMatcher.evaluate(
+            entry(),
+            listOf(
+                song("qqqqqqqqqqq", "Membasuh", listOf("Hindia"), "Menari dengan Bayangan"),
+                song("rrrrrrrrrrr", "Membasuh", listOf("Hindia"), "Menari dengan"),
+            ),
+            BridgeMatchMethod.SEARCH,
+        )
+        assertEquals(BridgeMatchStatus.MATCHED, result.status)
+        assertEquals("qqqqqqqqqqq", result.song?.id)
+    }
+
+    @Test
+    fun isrcTieIsNotAmbiguous() {
+        val result = PlaylistTrackMatcher.evaluate(
+            entry(),
+            listOf(
+                song("sssssssssss", "Membasuh", listOf("Hindia"), "Menari dengan Bayangan"),
+                song("ttttttttttt", "Membasuh", listOf("Hindia"), "Menari dengan Bayangan"),
+            ),
+            BridgeMatchMethod.ISRC,
+        )
+        assertEquals(BridgeMatchStatus.MATCHED, result.status)
+    }
+
+    @Test
+    fun videoUploadIsFallbackAndAudioWinsTies() {
+        val video = song(
+            "uuuuuuuuuuu",
+            "Membasuh",
+            listOf("Hindia - Topic"),
+            "Menari dengan Bayangan",
+            musicVideoType = "MUSIC_VIDEO_TYPE_OMV",
+        )
+        val alone = PlaylistTrackMatcher.evaluate(entry(), listOf(video), BridgeMatchMethod.SEARCH)
+        assertEquals(BridgeMatchStatus.MATCHED, alone.status)
+
+        val audio = song("vvvvvvvvvvv", "Membasuh", listOf("Hindia"), "Menari dengan Bayangan")
+        val both = PlaylistTrackMatcher.evaluate(
+            entry(),
+            listOf(video, audio),
+            BridgeMatchMethod.SEARCH,
+        )
+        assertEquals(BridgeMatchStatus.MATCHED, both.status)
+        assertEquals("vvvvvvvvvvv", both.song?.id)
     }
 }

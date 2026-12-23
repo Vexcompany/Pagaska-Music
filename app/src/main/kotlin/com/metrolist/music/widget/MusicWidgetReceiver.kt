@@ -31,8 +31,20 @@ class MusicWidgetReceiver : AppWidgetProvider() {
             } catch (e: Exception) {
                 // Service might be restricted in background
             }
+        } else {
+            // Service not running (fresh install / reboot / killed): send
+            // idle views per size instead of leaving initialLayout — the
+            // full layout squeezed into every size with dead buttons.
+            appWidgetIds.forEach { widgetId ->
+                appWidgetManager.updateAppWidget(
+                    widgetId,
+                    idleMusicWidgetViews(
+                        context,
+                        appWidgetManager.getAppWidgetOptions(widgetId),
+                    ),
+                )
+            }
         }
-        // If service is not running, widget shows default layout until user opens app
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -52,6 +64,13 @@ class MusicWidgetReceiver : AppWidgetProvider() {
             } catch (e: Exception) {
                 // Service might be restricted in background
             }
+        } else {
+            // Resize across the compact/full threshold must swap layout
+            // even before the app (and its service) has ever run.
+            appWidgetManager.updateAppWidget(
+                appWidgetId,
+                idleMusicWidgetViews(context, newOptions),
+            )
         }
     }
 

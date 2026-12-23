@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -174,6 +175,12 @@ fun ProfileScreen(navController: NavController) {
     var showDeleteServerConfirm by remember { mutableStateOf(false) }
     var showExplicitPhotoDialog by remember { mutableStateOf(false) }
     var showSuggestivePhotoDialog by remember { mutableStateOf(false) }
+    var showUncheckedPhotoDialog by remember { mutableStateOf(false) }
+    var showRevokeConsentConfirm by remember { mutableStateOf(false) }
+    // Last server photo-check verdict, shown honestly below so a
+    // checked pass, a rejection, and a never-checked photo are
+    // distinguishable in the app.
+    var photoCheckStatus by remember { mutableStateOf("") }
     val serverUrl by
         rememberPreference(
             ListenTogetherServerUrlKey,
@@ -200,7 +207,8 @@ fun ProfileScreen(navController: NavController) {
         hasPrivacyConsent =
             withContext(Dispatchers.IO) { LocalProfile.hasPrivacyConsent(context) }
         shortAnonymousId =
-            withContext(Dispatchers.IO) { LocalProfile.shortUserId(context) }
+            withContext(Dispatchers.IO) { LocalProfile.shortPublicId(context) }
+        photoCheckStatus = photoCheckStatusText(profile)
         loaded = true
     }
 
@@ -243,7 +251,6 @@ fun ProfileScreen(navController: NavController) {
      */
     fun syncServerProfile(
         showPhotoDialogs: Boolean,
-        confirmSuggestive: Boolean = false,
     ) {
         scope.launch {
             val outcome =
@@ -255,12 +262,15 @@ fun ProfileScreen(navController: NavController) {
                             context = context,
                             baseUrl = serverUrl,
                             displayName = LocalProfile.participantName(context),
-                            confirmSuggestive = confirmSuggestive,
                         )
                     }
                 } ?: return@launch
             shortAnonymousId =
-                withContext(Dispatchers.IO) { LocalProfile.shortUserId(context) }
+                withContext(Dispatchers.IO) { LocalProfile.shortPublicId(context) }
+            photoCheckStatus =
+                photoCheckStatusText(
+                    withContext(Dispatchers.IO) { LocalProfile.load(context) },
+                )
             if (showPhotoDialogs) {
                 when (outcome.status) {
                     ServerProfile.Status.EXPLICIT_REJECTED ->
@@ -268,6 +278,9 @@ fun ProfileScreen(navController: NavController) {
 
                     ServerProfile.Status.SUGGESTIVE_WARNING ->
                         showSuggestivePhotoDialog = true
+
+                    ServerProfile.Status.UNCHECKED ->
+                        showUncheckedPhotoDialog = true
 
                     else -> {}
                 }
@@ -392,7 +405,7 @@ fun ProfileScreen(navController: NavController) {
                 hasPrivacyConsent = true
                 scope.launch {
                     shortAnonymousId =
-                        withContext(Dispatchers.IO) { LocalProfile.shortUserId(context) }
+                        withContext(Dispatchers.IO) { LocalProfile.shortPublicId(context) }
                 }
             },
             onDeclined = { showPrivacyConsent = false },
@@ -479,21 +492,129 @@ fun ProfileScreen(navController: NavController) {
                 PagaskaTextButton(
                     onClick = {
                         showSuggestivePhotoDialog = false
-                        syncServerProfile(
-                            showPhotoDialogs = true,
-                            confirmSuggestive = true,
-                        )
+                        scope.launch {
+                            withContext(Dispatchers.IO) { LocalProfile.deletePhoto(context) }
+                            photoVersion++
+                            syncServerProfile(showPhotoDialogs = false)
+                        }
                     },
                 ) {
+                    Text(stringResource(R.string.profile_photo_use_logo))
+                }
+                PagaskaTextButton(onClick = { showSuggestivePhotoDialog = false }) {
                     Text(
-                        text = stringResource(R.string.profile_photo_continue),
+                        text = stringResource(R.string.profile_photo_keep_local),
                         fontWeight = FontWeight.Bold,
                     )
                 }
             },
         ) {
             Text(
-                text = stringResource(R.string.profile_photo_suggestive_message),
+                text =
+                    "The server check refused this photo as too revealing, so it was " +
+                        "not uploaded and rooms will show the Pagaska logo instead. " +
+                        "The photo itself stays on this phone exactly as it is; " +
+                        "only the server copy was refused.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+
+    if (showUncheckedPhotoDialog) {
+        // Fail-closed: the check could not run, so the photo was
+        // not uploaded and cannot appear in a room yet.
+        DefaultDialog(
+            onDismiss = { showUncheckedPhotoDialog = false },
+            title = {
+                Text(
+                    text = "Photo not checked yet",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            buttons = {
+                PagaskaTextButton(
+                    onClick = {
+                        showUncheckedPhotoDialog = false
+                        syncServerProfile(showPhotoDialogs = true)
+                    },
+                ) {
+                    Text("Check again")
+                }
+                PagaskaTextButton(onClick = { showUncheckedPhotoDialog = false }) {
+                    Text(
+                        text = stringResource(R.string.profile_photo_keep_local),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+        ) {
+            Text(
+                text =
+                    "The server could not check this photo right now, so it was not " +
+                        "uploaded and rooms will show the Pagaska logo until a check " +
+                        "succeeds. The photo itself stays on this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+
+    if (showRevokeConsentConfirm) {
+        DefaultDialog(
+            onDismiss = { showRevokeConsentConfirm = false },
+            title = {
+                Text(
+                    text = "Stop sharing and go local-only?",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            buttons = {
+                PagaskaTextButton(onClick = { showRevokeConsentConfirm = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+                PagaskaTextButton(
+                    onClick = {
+                        showRevokeConsentConfirm = false
+                        scope.launch {
+                            val deleted =
+                                withContext(Dispatchers.IO) {
+                                    val ok = ServerProfile.deleteServerProfile(context, serverUrl)
+                                    // Revoke either way: consent and the
+                                    // anonymous identity are forgotten, so
+                                    // nothing re-uploads on the next room.
+                                    LocalProfile.revokePrivacyConsent(context)
+                                    ok
+                                }
+                            hasPrivacyConsent = false
+                            shortAnonymousId = ""
+                            photoCheckStatus = ""
+                            Toast
+                                .makeText(
+                                    context,
+                                    if (deleted) {
+                                        "Server profile deleted. You are local-only now."
+                                    } else {
+                                        "You are local-only now. The server copy could " +
+                                            "not be deleted and will expire on its own."
+                                    },
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                        }
+                    },
+                    destructive = true,
+                ) {
+                    Text(
+                        text = "Stop sharing",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+        ) {
+            Text(
+                text =
+                    "This deletes your name and photo copy from the Pagaska server, " +
+                        "turns Listen Together off, and forgets the anonymous identity " +
+                        "on this phone. Your local profile, photo, and pins stay. " +
+                        "You can agree again later here.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -540,7 +661,11 @@ fun ProfileScreen(navController: NavController) {
             },
         ) {
             Text(
-                text = stringResource(R.string.profile_server_delete_message),
+                text =
+                    stringResource(R.string.profile_server_delete_message) +
+                        " Your consent stays on, so creating or joining a room " +
+                        "uploads your name and photo again. To stop sharing " +
+                        "for good, use \"Stop sharing\" instead.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -990,6 +1115,20 @@ fun ProfileScreen(navController: NavController) {
                         ) {
                             Text(text = stringResource(R.string.profile_server_delete))
                         }
+                        PagaskaOutlinedButton(
+                            onClick = { showRevokeConsentConfirm = true },
+                            enabled = loaded,
+                            destructive = true,
+                        ) {
+                            Text(text = "Stop sharing")
+                        }
+                    }
+                    if (photoCheckStatus.isNotEmpty()) {
+                        Text(
+                            text = photoCheckStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 } else {
                     Text(
@@ -1121,6 +1260,27 @@ private suspend fun loadProfilePhoto(context: Context): Bitmap? =
  * as the playlist cover crop; content-sized so it fits 360dp and
  * split-screen widths.
  */
+/**
+ * Honest one-line server photo-check status for the server panel:
+ * checked-and-passed, rejected, or never checked (rooms show the
+ * logo in the last two cases). Empty before consent / first sync.
+ */
+private fun photoCheckStatusText(profile: LocalProfile.Profile?): String =
+    when {
+        profile == null || profile.privacyConsentVersion <= 0 -> ""
+        profile.nsfwVerdict == "explicit" || profile.nsfwVerdict == "suggestive" ->
+            "Photo check: refused by the server. Rooms show the Pagaska logo; " +
+                "your photo stays on this phone."
+        profile.nsfwChecked && profile.avatarKind == "custom" ->
+            "Photo check: passed. Rooms can show your photo."
+        profile.avatarKind == "custom" ->
+            "Photo check: not checked yet. Rooms show the Pagaska logo until " +
+                "the check succeeds."
+        profile.nsfwVerdict == "logo" || profile.avatarKind == "logo" ->
+            "Photo check: no custom photo on the server. Rooms show the Pagaska logo."
+        else -> ""
+    }
+
 @Composable
 private fun ProfilePhotoCropDialog(
     bitmap: Bitmap,
@@ -1521,13 +1681,22 @@ private fun ProfileStatNumber(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
+        // Long values (e.g. "284 h 4 min") shrink instead of truncating
+        // to "284 H 4…" in their third-of-the-row column.
+        val valueSize =
+            when {
+                value.length <= 5 -> 24.sp
+                value.length <= 7 -> 20.sp
+                value.length <= 9 -> 17.sp
+                else -> 15.sp
+            }
         Text(
             text = value,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = valueSize),
             fontWeight = FontWeight.Bold,
             color = neoPrimaryTextColor(),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
         )
         Text(
             text = label,

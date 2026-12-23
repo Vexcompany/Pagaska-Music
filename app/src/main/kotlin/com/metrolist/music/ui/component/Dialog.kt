@@ -31,11 +31,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -62,8 +61,10 @@ import com.metrolist.music.ui.screens.settings.AccountSettings
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.neoDialog
 import kotlinx.coroutines.delay
+import com.metrolist.music.ui.theme.neoOutlinedTextFieldColors
 import com.metrolist.music.ui.theme.neoPrimaryTextColor
 import com.metrolist.music.ui.theme.neoSecondaryTextColor
+import com.metrolist.music.ui.theme.neoTextField
 
 @Composable
 fun DefaultDialog(
@@ -117,7 +118,17 @@ fun DefaultDialog(
                     Spacer(Modifier.height(16.dp))
                 }
 
-                content()
+                // The Surface above is transparent (neoDialog draws the
+                // panel), so without this provider the content inherits
+                // whatever LocalContentColor the caller happened to have:
+                // black text on the dark panel (1.35:1) for dialogs shown
+                // outside the app content-color provider, e.g. the
+                // Privacy & Policy consent. Pin it to onSurface.
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                ) {
+                    content()
+                }
 
                 if (buttons != null) {
                     Spacer(Modifier.height(24.dp))
@@ -174,11 +185,15 @@ fun AccountSettingsDialog(
                 color = Color.Transparent,
                 tonalElevation = 0.dp,
             ) {
-                AccountSettings(
-                    navController = navController,
-                    onClose = onDismiss,
-                    latestVersionName = latestVersionName,
-                )
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                ) {
+                    AccountSettings(
+                        navController = navController,
+                        onClose = onDismiss,
+                        latestVersionName = latestVersionName,
+                    )
+                }
             }
         }
     }
@@ -265,7 +280,11 @@ fun ListDialog(
                         .padding(vertical = 24.dp)
                         .imePadding(),
             ) {
-                LazyColumn(content = content)
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                ) {
+                    LazyColumn(content = content)
+                }
             }
         }
     }
@@ -286,6 +305,7 @@ fun InfoLabel(text: String) =
         Text(
             text = text,
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
@@ -356,13 +376,14 @@ fun TextFieldDialog(
         ) {
             if (textFields != null) {
                 textFields.forEachIndexed { index, (label, value) ->
-                    TextField(
+                    OutlinedTextField(
                         value = value,
                         onValueChange = { onTextFieldsChange?.invoke(index, it) },
                         placeholder = { Text(label) },
                         singleLine = singleLine,
                         maxLines = maxLines,
-                        colors = OutlinedTextFieldDefaults.colors(),
+                        colors = neoOutlinedTextFieldColors(),
+                        shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                         keyboardOptions =
                             KeyboardOptions(
                                 imeAction = if (singleLine) ImeAction.Done else ImeAction.None,
@@ -380,6 +401,7 @@ fun TextFieldDialog(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .neoTextField()
                                 .padding(bottom = if (index < textFields.size - 1) 12.dp else 0.dp)
                                 .then(if (index == 0) Modifier.focusRequester(focusRequester) else Modifier),
                     )
@@ -396,13 +418,14 @@ fun TextFieldDialog(
                                 )
                             },
                 ) {
-                    TextField(
+                    OutlinedTextField(
                         value = legacyFieldState.value,
                         onValueChange = { legacyFieldState.value = it },
                         placeholder = placeholder,
                         singleLine = singleLine,
                         maxLines = maxLines,
-                        colors = OutlinedTextFieldDefaults.colors(),
+                        colors = neoOutlinedTextFieldColors(),
+                        shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                         keyboardOptions =
                             KeyboardOptions(
                                 imeAction = if (singleLine) ImeAction.Done else ImeAction.None,
@@ -418,6 +441,7 @@ fun TextFieldDialog(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .neoTextField()
                                 .focusRequester(focusRequester),
                     )
                 }

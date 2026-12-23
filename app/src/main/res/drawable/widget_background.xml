@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Neo Brutalism widget panel: calm paper/dark fill, ink border, hard shadow.
-     Accent yellow is decoration only, never a text background. -->
+<!-- Neo Brutalism widget panel: calm fill, hard offset shadow, 4dp corner.
+     Night variants use a cream border + shadow so the frame stays visible
+     on dark wallpapers (ink on #1B1B1B measured ~1.1:1 and vanished). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:left="4dp" android:top="4dp">
         <shape android:shape="rectangle">
             <solid android:color="#111111" />
-            <corners android:radius="10dp" />
+            <corners android:radius="4dp" />
         </shape>
     </item>
     <item android:right="4dp" android:bottom="4dp">
         <shape android:shape="rectangle">
             <solid android:color="#FFFDF5" />
             <stroke android:width="2dp" android:color="#111111" />
-            <corners android:radius="10dp" />
+            <corners android:radius="4dp" />
         </shape>
     </item>
 </layer-list>

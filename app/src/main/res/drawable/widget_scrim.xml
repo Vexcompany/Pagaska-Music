@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Panel scrim over blurred cover: 55% at the top to 65% at the bottom,
+     so cover colours actually show while text stays readable. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#D9FFFDF5" />
-    <corners android:radius="8dp" />
+    <gradient
+        android:angle="270"
+        android:startColor="#8CFFFDF5"
+        android:endColor="#A6FFFDF5"
+        android:type="linear" />
+    <corners android:radius="3dp" />
 </shape>

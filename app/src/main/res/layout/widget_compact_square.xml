@@ -21,11 +21,40 @@
             android:src="@mipmap/ic_launcher"
             android:contentDescription="@string/album_art" />
 
-        <!-- Contrast scrim keeps controls legible over bright artwork -->
-        <View
+        <!-- Contrast scrim keeps controls legible over bright artwork.
+             ImageView, not plain View: View is not in the RemoteViews
+             whitelist and the launcher refuses to inflate the widget. -->
+        <ImageView
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#26000000" />
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_scrim_square"
+            android:contentDescription="@null" />
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_cover_frame"
+            android:contentDescription="@null" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="8dp"
+            android:rotation="-2"
+            android:background="@drawable/widget_sticker_chip"
+            android:paddingStart="7dp"
+            android:paddingEnd="9dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="5dp"
+            android:text="PAGASKA"
+            android:textSize="9sp"
+            android:textStyle="bold"
+            android:textColor="#111111"
+            android:maxLines="1" />
 
         <!-- Play Button Overlay - Bottom Center -->
         <FrameLayout

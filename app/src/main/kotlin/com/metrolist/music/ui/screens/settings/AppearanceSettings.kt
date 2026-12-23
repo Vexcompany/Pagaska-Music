@@ -12,7 +12,10 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +30,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -122,23 +124,45 @@ import com.metrolist.music.ui.theme.DefaultThemeColor
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
 import com.metrolist.music.ui.theme.PlayerSliderColors
 import com.metrolist.music.ui.theme.isPagaskaDarkTheme
+import com.metrolist.music.ui.theme.neoSliderColors
 import com.metrolist.music.ui.theme.neoSwitchColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.IconUtils
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun AppearanceSettings(
     navController: NavController,
     activity: Activity,
     snackbarHostState: SnackbarHostState,
+    highlight: String? = null,
 ) {
+    // Top Feature deep link: scroll to the feature's group and mark its
+    // row yellow for a few seconds instead of dropping the user at the
+    // top of a long settings list.
+    var highlightActive by remember(highlight) { mutableStateOf(highlight != null) }
+    val islandHighlightRequester = remember { BringIntoViewRequester() }
+    val playerHighlightRequester = remember { BringIntoViewRequester() }
+    val lyricsHighlightRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(highlight) {
+        if (highlight != null) {
+            delay(350)
+            when (highlight) {
+                "island" -> islandHighlightRequester.bringIntoView()
+                "wavy_slider" -> playerHighlightRequester.bringIntoView()
+                "word_lyrics" -> lyricsHighlightRequester.bringIntoView()
+            }
+            delay(4500)
+            highlightActive = false
+        }
+    }
     val (pagaskaIslandEnabled, onPagaskaIslandEnabledChange) =
         rememberPreference(PagaskaIslandEnabledKey, defaultValue = false)
     val (pagaskaIslandPosition, onPagaskaIslandPositionChange) =
@@ -511,6 +535,7 @@ fun AppearanceSettings(
                     value = tempTextSize,
                     onValueChange = { tempTextSize = it },
                     valueRange = 12f..48f,
+                    colors = neoSliderColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -574,6 +599,7 @@ fun AppearanceSettings(
                     value = tempLineSpacing,
                     onValueChange = { tempLineSpacing = it },
                     valueRange = 1.0f..3.0f,
+                    colors = neoSliderColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -809,7 +835,7 @@ fun AppearanceSettings(
         ) {
             val sliderPreviewColors =
                 PlayerSliderColors.getSliderColors(
-                    MaterialTheme.colorScheme.primary,
+                    neoPrimaryTextColor(),
                     PlayerBackgroundStyle.DEFAULT,
                     isPagaskaDarkTheme(),
                 )
@@ -833,7 +859,7 @@ fun AppearanceSettings(
                                     if (sliderStyle == SliderStyle.DEFAULT &&
                                         !squigglySlider
                                     ) {
-                                        MaterialTheme.colorScheme.primary
+                                        neoPrimaryTextColor()
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant
                                     },
@@ -873,7 +899,7 @@ fun AppearanceSettings(
                                     if (sliderStyle == SliderStyle.WAVY &&
                                         !squigglySlider
                                     ) {
-                                        MaterialTheme.colorScheme.primary
+                                        neoPrimaryTextColor()
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant
                                     },
@@ -918,7 +944,7 @@ fun AppearanceSettings(
                                     if (sliderStyle ==
                                         SliderStyle.SLIM
                                     ) {
-                                        MaterialTheme.colorScheme.primary
+                                        neoPrimaryTextColor()
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant
                                     },
@@ -966,7 +992,7 @@ fun AppearanceSettings(
                                     if (sliderStyle == SliderStyle.WAVY &&
                                         squigglySlider
                                     ) {
-                                        MaterialTheme.colorScheme.primary
+                                        neoPrimaryTextColor()
                                     } else {
                                         MaterialTheme.colorScheme.outlineVariant
                                     },
@@ -1006,10 +1032,12 @@ fun AppearanceSettings(
             .padding(horizontal = 16.dp),
     ) {
         Material3SettingsGroup(
+            modifier = Modifier.bringIntoViewRequester(islandHighlightRequester),
             title = "Pagaska Island",
             items = buildList {
                 add(
                     Material3SettingsItem(
+                        isHighlighted = highlightActive && highlight == "island",
                         icon = painterResource(R.drawable.fullscreen),
                         title = { Text("Aktifkan Pagaska Island") },
                         description = {
@@ -1268,6 +1296,7 @@ fun AppearanceSettings(
         var showSensitivityDialog by rememberSaveable { mutableStateOf(false) }
 
         Material3SettingsGroup(
+            modifier = Modifier.bringIntoViewRequester(playerHighlightRequester),
             title = stringResource(R.string.player),
             items =
                 listOf(
@@ -1368,6 +1397,7 @@ fun AppearanceSettings(
                         onClick = { showPlayerButtonsStyleDialog = true },
                     ),
                     Material3SettingsItem(
+                        isHighlighted = highlightActive && highlight == "wavy_slider",
                         icon = painterResource(R.drawable.sliders),
                         title = { Text(stringResource(R.string.player_slider_style)) },
                         description = {
@@ -1500,6 +1530,7 @@ fun AppearanceSettings(
                         value = tempSensitivity,
                         onValueChange = { tempSensitivity = it },
                         valueRange = 0f..1f,
+                        colors = neoSliderColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1509,11 +1540,13 @@ fun AppearanceSettings(
         Spacer(modifier = Modifier.height(27.dp))
 
         Material3SettingsGroup(
+            modifier = Modifier.bringIntoViewRequester(lyricsHighlightRequester),
             title = stringResource(R.string.lyrics),
             items =
                 buildList {
                     add(
                         Material3SettingsItem(
+                            isHighlighted = highlightActive && highlight == "word_lyrics",
                             icon = painterResource(R.drawable.lyrics),
                             title = { Text(stringResource(R.string.experimental_lyrics)) },
                             description = { Text(stringResource(R.string.experimental_lyrics_desc)) },
@@ -2023,10 +2056,16 @@ fun AppearanceSettings(
     }
 
     if (showPagaskaIslandPositionDialog) {
-        AlertDialog(
-            onDismissRequest = { showPagaskaIslandPositionDialog = false },
+        DefaultDialog(
+            onDismiss = { showPagaskaIslandPositionDialog = false },
+            modifier = Modifier.fillMaxWidth(),
             title = { Text("Posisi Pagaska Island") },
-            text = {
+            buttons = {
+                PagaskaTextButton(onClick = { showPagaskaIslandPositionDialog = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+        ) {
                 Column {
                     listOf(
                         "TOP_LEFT" to "Kiri atas",
@@ -2051,13 +2090,7 @@ fun AppearanceSettings(
                         }
                     }
                 }
-            },
-            confirmButton = {
-                PagaskaTextButton(onClick = { showPagaskaIslandPositionDialog = false }) {
-                    Text(stringResource(android.R.string.ok))
-                }
-            },
-        )
+        }
     }
 
     TopAppBar(

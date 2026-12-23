@@ -154,6 +154,7 @@ fun BridgeFileImportDialog(
                                     )
                                 }
                             }
+                            BridgeRetryNote(current)
                         }
                     }
 

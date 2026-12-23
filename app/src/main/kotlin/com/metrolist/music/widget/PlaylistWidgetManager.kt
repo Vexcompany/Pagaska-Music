@@ -261,7 +261,11 @@ class PlaylistWidgetManager @Inject constructor(
             views.setImageViewBitmap(R.id.widget_playlist_bg_art, getBlurredAlbumArt(albumArt))
             views.setImageViewBitmap(R.id.widget_playlist_album_art, getRoundedAlbumArt(albumArt))
         } else {
-            views.setImageViewBitmap(R.id.widget_playlist_album_art, getRoundedAppIcon(36f))
+            views.setImageViewResource(
+                R.id.widget_playlist_bg_art,
+                R.drawable.widget_bg_fallback,
+            )
+            views.setImageViewBitmap(R.id.widget_playlist_album_art, getRoundedAppIcon(10f))
         }
 
         val playPauseIcon = if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
@@ -336,9 +340,9 @@ class PlaylistWidgetManager @Inject constructor(
             views.setImageViewBitmap(
                 slot.artworkId,
                 item.thumbnailUrl
-                    ?.let { loadBitmap(it, 180) }
-                    ?.let { getRoundedCornerBitmap(it, 30f) }
-                    ?: getFallbackArtwork(item, 30f),
+                    ?.let { loadBitmap(it, 128) }
+                    ?.let { getRoundedCornerBitmap(it, 8f) }
+                    ?: getFallbackArtwork(item, 8f),
             )
             views.setOnClickPendingIntent(slot.containerId, getOpenTargetIntent(item))
             views.setOnClickPendingIntent(slot.playContainerId, getPlayTargetIntent(item))
@@ -502,11 +506,13 @@ class PlaylistWidgetManager @Inject constructor(
             cachedAlbumArt = null
             cachedRoundedAlbumArt = null
             cachedRoundedSource = null
+            cachedBlurredArt = null
+            cachedBlurredSource = null
             return null
         }
 
         if (artworkUri != cachedArtworkUri) {
-            val loaded = loadBitmap(artworkUri, 240)
+            val loaded = loadBitmap(artworkUri, 192)
             cachedAlbumArt = loaded
             cachedRoundedAlbumArt = null
             cachedRoundedSource = null
@@ -528,7 +534,7 @@ class PlaylistWidgetManager @Inject constructor(
         val cached = cachedRoundedAlbumArt
         if (cached != null && cachedRoundedSource === albumArt) return cached
 
-        return getRoundedCornerBitmap(albumArt, 36f).also {
+        return getRoundedCornerBitmap(albumArt, 10f).also {
             cachedRoundedSource = albumArt
             cachedRoundedAlbumArt = it
         }
@@ -564,6 +570,20 @@ class PlaylistWidgetManager @Inject constructor(
         }
         val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, paint)
+        val strokeWidth = (size / 64f).coerceAtLeast(3f)
+        val borderPaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            this.strokeWidth = strokeWidth
+            color = 0xFF111111.toInt()
+        }
+        val inset = strokeWidth / 2f
+        canvas.drawRoundRect(
+            RectF(inset, inset, size - inset, size - inset),
+            cornerRadius,
+            cornerRadius,
+            borderPaint,
+        )
         if (squareBitmap != bitmap) squareBitmap.recycle()
         return output
     }
@@ -577,24 +597,31 @@ class PlaylistWidgetManager @Inject constructor(
 
         fallbackArtworkCache[cacheKey]?.let { return it }
 
-        val size = 300
+        val size = 128
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val background = Paint().apply {
             isAntiAlias = true
             color = when (item.targetType) {
-                PlaylistWidgetReceiver.TARGET_TYPE_LIKED -> Color.rgb(198, 40, 86)
-                PlaylistWidgetReceiver.TARGET_TYPE_DOWNLOADED -> Color.rgb(38, 128, 118)
-                PlaylistWidgetReceiver.TARGET_TYPE_TOP -> Color.rgb(122, 86, 178)
-                else -> Color.rgb(66, 72, 86)
+                PlaylistWidgetReceiver.TARGET_TYPE_LIKED -> Color.rgb(255, 112, 166)
+                PlaylistWidgetReceiver.TARGET_TYPE_DOWNLOADED -> Color.rgb(184, 243, 90)
+                PlaylistWidgetReceiver.TARGET_TYPE_TOP -> Color.rgb(245, 232, 75)
+                else -> Color.rgb(236, 233, 223)
             }
         }
         val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, background)
+        val borderPaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            color = 0xFF111111.toInt()
+        }
+        canvas.drawRoundRect(RectF(2f, 2f, size - 2f, size - 2f), cornerRadius, cornerRadius, borderPaint)
 
         val icon = context.getDrawable(item.fallbackIconRes)?.mutate()
-        icon?.setTint(Color.WHITE)
-        val iconSize = 128
+        icon?.setTint(0xFF111111.toInt())
+        val iconSize = 54
         val iconOffset = (size - iconSize) / 2
         icon?.setBounds(iconOffset, iconOffset, iconOffset + iconSize, iconOffset + iconSize)
         icon?.draw(canvas)
@@ -608,7 +635,7 @@ class PlaylistWidgetManager @Inject constructor(
         roundedAppIconCache[cacheKey]?.let { return it }
 
         val drawable = context.packageManager.getApplicationIcon(context.packageName)
-        val size = 300
+        val size = 192
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, size, size)

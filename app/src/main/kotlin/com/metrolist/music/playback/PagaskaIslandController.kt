@@ -280,6 +280,14 @@ internal class PagaskaIslandController(
 
     init {
         context.registerComponentCallbacks(configurationCallbacks)
+        // Sembunyi means "until the next track in this session", never
+        // "until some later session happens to play a different song
+        // first": a fresh process always starts unhidden.
+        islandPrefs.edit()
+            .remove("hidden_track_key")
+            .remove("hidden_window_index")
+            .remove("hidden_position_ms")
+            .apply()
         scope.launch {
             val preferences = context.dataStore.data.map { prefs ->
                 (prefs[PagaskaIslandEnabledKey] ?: false) to
@@ -294,6 +302,13 @@ internal class PagaskaIslandController(
                 // geser lama supaya tidak hidup lagi. Posisi bola
                 // (bubble_x/bubble_y) tidak disentuh.
                 islandPrefs.edit().remove("island_x").remove("island_y").apply()
+                if (position != islandPosition) {
+                    // The position setting anchors the ball (the only
+                    // free mode; both pills stay patent top-center), so
+                    // changing it re-anchors the ball instead of doing
+                    // nothing at all. A later manual drag wins again.
+                    islandPrefs.edit().remove("bubble_x").apply()
+                }
                 position = islandPosition
                 setPlayer(activePlayer)
                 if (!enabled) stopObservingLyrics()
@@ -374,11 +389,29 @@ internal class PagaskaIslandController(
         // tidak dijeda/dihentikan dan setting Island tidak diubah.
         val hiddenKey = islandPrefs.getString("hidden_track_key", null)
         if (hiddenKey != null) {
-            if (hiddenKey == trackKey(item)) {
+            val hiddenWindowIndex = islandPrefs.getInt("hidden_window_index", -1)
+            val hiddenPositionMs = islandPrefs.getLong("hidden_position_ms", -1L)
+            val sameQueueInstance =
+                hiddenKey == trackKey(item) &&
+                    (hiddenWindowIndex < 0 ||
+                        hiddenWindowIndex == activePlayer.currentMediaItemIndex)
+            // Repeat-one wraps the same queue instance back to the
+            // start: that is a new play of the song, not the play the
+            // user hid, so the Island comes back.
+            val repeatWrapped =
+                sameQueueInstance &&
+                    activePlayer.repeatMode == Player.REPEAT_MODE_ONE &&
+                    hiddenPositionMs > 10_000L &&
+                    activePlayer.currentPosition < hiddenPositionMs - 10_000L
+            if (sameQueueInstance && !repeatWrapped) {
                 removeOverlay()
                 return
             }
-            islandPrefs.edit().remove("hidden_track_key").apply()
+            islandPrefs.edit()
+                .remove("hidden_track_key")
+                .remove("hidden_window_index")
+                .remove("hidden_position_ms")
+                .apply()
         }
         val metadata = item.mediaMetadata
         if (!modeLoaded) {
@@ -836,6 +869,8 @@ internal class PagaskaIslandController(
         mode = IslandMode.MINI
         islandPrefs.edit()
             .putString("hidden_track_key", trackKey(item))
+            .putInt("hidden_window_index", player?.currentMediaItemIndex ?: -1)
+            .putLong("hidden_position_ms", player?.currentPosition ?: -1L)
             .putBoolean("minimized", false)
             .apply()
         removeOverlay()
@@ -1071,11 +1106,36 @@ internal class PagaskaIslandController(
         }
         animateMiniTextIn(title)
         if (!MINI_TITLE_ALWAYS_VISIBLE) {
-            mainHandler.postDelayed(miniTitleFadeRunnable, MINI_TITLE_VISIBLE_MS)
+            scheduleMiniTitleFade()
         }
         // MINI_TITLE_ALWAYS_VISIBLE: nama tidak pernah pergi, jadi
         // spot teks tidak pernah bebas untuk lirik (miniTitleDone
         // tetap false) — pilihan sadar, lihat PATCHES.md.
+    }
+
+    /**
+     * Jadwalkan nama lagu bergeser hilang. Batasnya [MINI_TITLE_VISIBLE_MS],
+     * tetapi fase nama tidak boleh menelan baris lirik pertama: bila baris
+     * layak pertama mulai lebih cepat dari itu (intro pendek), nama pergi
+     * lebih awal supaya barisnya tampil tepat waktu, dengan lantai
+     * [MINI_TITLE_MIN_VISIBLE_MS] supaya nama tetap sempat terbaca.
+     * Dipanggil lagi saat lirik selesai dimuat di tengah fase nama.
+     */
+    private fun scheduleMiniTitleFade() {
+        mainHandler.removeCallbacks(miniTitleFadeRunnable)
+        var delayMs = MINI_TITLE_VISIBLE_MS
+        val firstLine = lyricsLines.firstOrNull { isDisplayableLyricText(it.text) }
+        val activePlayer = player
+        if (firstLine != null && activePlayer != null) {
+            val positionMs = activePlayer.currentPosition + lyricsOffsetMs
+            val untilFirstLineMs = firstLine.time - positionMs
+            if (untilFirstLineMs < delayMs) {
+                // Slide-out takes ~380ms; start it so the lyric spot is
+                // free as the first line begins.
+                delayMs = (untilFirstLineMs - 380L).coerceAtLeast(MINI_TITLE_MIN_VISIBLE_MS)
+            }
+        }
+        mainHandler.postDelayed(miniTitleFadeRunnable, delayMs)
     }
 
     /**
@@ -1466,6 +1526,11 @@ internal class PagaskaIslandController(
                 // di-fetch di tengah lagu): brand menyerah, spot teks
                 // diambil alih baris lirik di updateMiniLyric.
                 if (hasUsableLyrics()) cancelBrandCycle()
+                // Lyrics arriving mid title-phase may pull the title's
+                // exit earlier so the first line is not swallowed.
+                if (!miniTitleDone && mode == IslandMode.MINI && hasUsableLyrics()) {
+                    scheduleMiniTitleFade()
+                }
                 updateMiniLyric(animate = true)
                 scheduleLyricTick()
                 // Hasil database tiba sesudah nama lagu hilang dan
@@ -1934,6 +1999,20 @@ internal class PagaskaIslandController(
         return true
     }
 
+    /**
+     * Default ball anchor from the Island position setting: left,
+     * center, or right along the top. Both pills stay patent
+     * top-center (Vex's decision), so the ball — the only mode allowed
+     * to move — is what the setting moves. Manual drag positions
+     * (bubble_x) always win over this default.
+     */
+    private fun defaultBubbleX(areaWidthPx: Int): Int =
+        when (position) {
+            "TOP_LEFT" -> dp(6)
+            "TOP_CENTER" -> ((areaWidthPx - dp(56)) / 2).coerceAtLeast(0)
+            else -> (areaWidthPx - dp(70)).coerceAtLeast(0)
+        }
+
     private fun showBubble() {
         val shell = root ?: return
         val transition = showingMode != IslandMode.BALL
@@ -1960,7 +2039,7 @@ internal class PagaskaIslandController(
                 // cutout + dp(12). Dulu dp(24) tetap, jadi di HP bercutout
                 // bubble bisa naik menimpa status bar.
                 val topOffset = area.topClearancePx(dp(12))
-                window.x = (if (savedX >= 0) savedX else (area.widthPx - dp(70)).coerceAtLeast(0))
+                window.x = (if (savedX >= 0) savedX else defaultBubbleX(area.widthPx))
                     .coerceIn(0, (area.widthPx - dp(56)).coerceAtLeast(0))
                 window.y = (if (savedY >= 0) savedY else dp(140))
                     .coerceIn(topOffset, (area.heightPx - dp(56)).coerceAtLeast(topOffset))
@@ -1998,7 +2077,7 @@ internal class PagaskaIslandController(
             val area = PagaskaIslandGeometry.read(context, windowManager, root)
             // Batas atas bola = batas atas pil (lihat atas).
             val topOffset = area.topClearancePx(dp(12))
-            window.x = (if (savedX >= 0) savedX else (area.widthPx - dp(70)).coerceAtLeast(0))
+            window.x = (if (savedX >= 0) savedX else defaultBubbleX(area.widthPx))
                 .coerceIn(0, (area.widthPx - dp(56)).coerceAtLeast(0))
             window.y = (if (savedY >= 0) savedY else dp(140))
                 .coerceIn(topOffset, (area.heightPx - dp(56)).coerceAtLeast(topOffset))
@@ -2354,7 +2433,10 @@ internal class PagaskaIslandController(
          * 0 atau negatif = nama tidak pernah ditampilkan (spot teks
          * langsung untuk baris lirik aktif).
          */
-        const val MINI_TITLE_VISIBLE_MS = 4_000L
+        const val MINI_TITLE_VISIBLE_MS = 2_500L
+
+        /** Lantai fase nama saat baris pertama memotongnya lebih awal. */
+        const val MINI_TITLE_MIN_VISIBLE_MS = 900L
 
         /**
          * true = nama lagu selalu tampil, tidak pernah bergeser
