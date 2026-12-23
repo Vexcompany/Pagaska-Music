@@ -60,8 +60,8 @@ import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
 import com.metrolist.music.db.entities.LyricsEntity
 import com.metrolist.music.db.entities.Song
-import com.metrolist.music.extensions.metadata
 import com.metrolist.music.extensions.toMediaItem
+import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
@@ -286,7 +286,7 @@ fun DokterTaksakaScreen(
                             ).lyricsHelper()
                         }
                     lyricsToFix.forEachIndexed { index, song ->
-                        val metadata = song.toMediaItem().metadata
+                        val metadata = song.toMediaMetadata()
                         val fetched =
                             runCatching {
                                 withContext(Dispatchers.IO) { lyricsHelper.getLyrics(metadata) }

@@ -29,6 +29,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -142,6 +143,7 @@ import com.metrolist.music.LocalDatabase
 import com.metrolist.music.LocalDownloadUtil
 import com.metrolist.music.LocalListenTogetherManager
 import com.metrolist.music.LocalPlayerConnection
+import com.metrolist.music.playback.VideoModeState
 import com.metrolist.music.R
 import com.metrolist.music.constants.CropAlbumArtKey
 import com.metrolist.music.constants.DarkModeKey
@@ -276,8 +278,19 @@ fun BottomSheetPlayer(
         }
 
     val isPlaying by playerConnection.isPlaying.collectAsState()
+    val videoModeState by playerConnection.videoModeState.collectAsStateWithLifecycle()
+    val videoModeMediaId by playerConnection.videoModeMediaId.collectAsStateWithLifecycle()
+    val videoModeFailedMediaId by playerConnection.videoModeFailedMediaId.collectAsStateWithLifecycle()
+    val videoFailedStr = stringResource(R.string.video_mode_failed)
+    LaunchedEffect(videoModeFailedMediaId) {
+        if (videoModeFailedMediaId != null) {
+            Toast.makeText(context, videoFailedStr, Toast.LENGTH_SHORT).show()
+            playerConnection.clearVideoModeFailure()
+        }
+    }
     val isKeepScreenOn by rememberPreference(KeepScreenOn, false)
-    val keepScreenOn = isPlaying && isKeepScreenOn
+    // Watching video keeps the screen on; screen-off still continues audio.
+    val keepScreenOn = isPlaying && (isKeepScreenOn || videoModeState == VideoModeState.ON)
 
     DisposableEffect(playerBackground, state.isExpanded, useDarkTheme, keepScreenOn, isFullScreen, hideStatusBarOnFullscreen) {
         val window = (context as? android.app.Activity)?.window
@@ -336,6 +349,11 @@ fun BottomSheetPlayer(
 
     val playbackState by playerConnection.playbackState.collectAsState()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    val videoModeOn =
+        videoModeState == VideoModeState.ON && videoModeMediaId == mediaMetadata?.id
+    // Inline lyrics pause while video plays; the preference itself is
+    // untouched, so lyrics return when switching back to audio.
+    val effectiveShowInlineLyrics = showInlineLyrics && !videoModeOn
     val currentSong by playerConnection.currentSong.collectAsStateWithLifecycle(initialValue = null)
     val automix by playerConnection.service.automixItems.collectAsStateWithLifecycle()
     val repeatMode by playerConnection.repeatMode.collectAsStateWithLifecycle()
@@ -963,6 +981,75 @@ fun BottomSheetPlayer(
             isPlaying = effectiveIsPlaying,
         )
         val controlsContent: @Composable ColumnScope.(MediaMetadata) -> Unit = { mediaMetadata ->
+            // Audio/Video segmented toggle (Neo Brutalism). Video is only
+            // offered for video songs; audio songs explain why on tap.
+            val videoEligible = mediaMetadata.isVideoSong && !mediaMetadata.isEpisode
+            val videoSelected = videoModeState != VideoModeState.OFF &&
+                videoModeMediaId == mediaMetadata.id
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PlayerHorizontalPadding)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(
+                        if (useDarkTheme) NeoBrutalismPalette.PanelDark
+                        else NeoBrutalismPalette.Panel,
+                    )
+                    .border(2.dp, NeoBrutalismPalette.Ink, RoundedCornerShape(3.dp)),
+            ) {
+                listOf(false, true).forEach { isVideoSegment ->
+                    val selected = isVideoSegment == videoSelected
+                    val segmentEnabled = !isVideoSegment || videoEligible
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                if (selected) NeoBrutalismPalette.Yellow
+                                else Color.Transparent,
+                            )
+                            .clickable {
+                                when {
+                                    selected -> Unit
+                                    isVideoSegment && isCasting -> Toast.makeText(
+                                        context,
+                                        R.string.video_mode_unavailable_casting,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    isVideoSegment && !videoEligible -> Toast.makeText(
+                                        context,
+                                        R.string.video_mode_unavailable_song,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    else -> playerConnection.toggleVideoMode()
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                when {
+                                    !isVideoSegment -> R.string.audio_mode
+                                    videoModeState == VideoModeState.LOADING && videoSelected ->
+                                        R.string.video_mode_loading
+                                    else -> R.string.video_mode
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                selected -> NeoBrutalismPalette.Ink
+                                !segmentEnabled ->
+                                    (if (useDarkTheme) Color.White else NeoBrutalismPalette.Ink)
+                                        .copy(alpha = 0.45f)
+                                useDarkTheme -> Color.White
+                                else -> NeoBrutalismPalette.Ink
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -972,7 +1059,7 @@ fun BottomSheetPlayer(
                         .padding(horizontal = PlayerHorizontalPadding),
             ) {
                 AnimatedContent(
-                    targetState = showInlineLyrics,
+                    targetState = effectiveShowInlineLyrics,
                     label = "ThumbnailAnimation",
                 ) { showLyrics ->
                     if (showLyrics) {
@@ -1217,7 +1304,7 @@ fun BottomSheetPlayer(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AnimatedContent(targetState = showInlineLyrics, label = "ShareButton") { showLyrics ->
+                        AnimatedContent(targetState = effectiveShowInlineLyrics, label = "ShareButton") { showLyrics ->
                             if (showLyrics) {
                                 Button(
                                     onClick = { isFullScreen = !isFullScreen },
@@ -1284,7 +1371,7 @@ fun BottomSheetPlayer(
                             }
                         }
 
-                        AnimatedContent(targetState = showInlineLyrics, label = "LikeButton") { showLyrics ->
+                        AnimatedContent(targetState = effectiveShowInlineLyrics, label = "LikeButton") { showLyrics ->
                             if (showLyrics) {
                                 val currentLyrics by playerConnection.currentLyrics.collectAsStateWithLifecycle(initialValue = null)
                                 Button(
@@ -1374,7 +1461,7 @@ fun BottomSheetPlayer(
                     val oldShareInteractionSource = remember { MutableInteractionSource() }
                     val oldLikeInteractionSource = remember { MutableInteractionSource() }
 
-                    AnimatedContent(targetState = showInlineLyrics, label = "ShareButton") { showLyrics ->
+                    AnimatedContent(targetState = effectiveShowInlineLyrics, label = "ShareButton") { showLyrics ->
                         if (showLyrics) {
                             Box(
                                 modifier =
@@ -1441,7 +1528,7 @@ fun BottomSheetPlayer(
 
                     Spacer(modifier = Modifier.size(12.dp))
 
-                    AnimatedContent(targetState = showInlineLyrics, label = "LikeButton") { showLyrics ->
+                    AnimatedContent(targetState = effectiveShowInlineLyrics, label = "LikeButton") { showLyrics ->
                         if (showLyrics) {
                             val currentLyrics by playerConnection.currentLyrics.collectAsStateWithLifecycle(initialValue = null)
                             Box(
@@ -2043,18 +2130,22 @@ fun BottomSheetPlayer(
                         val sliderPositionProvider = remember { { currentSliderPosition } }
                         val isExpandedProvider = remember(state) { { state.isExpanded } }
                         AnimatedContent(
-                            targetState = showInlineLyrics,
+                            targetState = when {
+                                videoModeOn -> 2
+                                effectiveShowInlineLyrics -> 1
+                                else -> 0
+                            },
                             label = "Lyrics",
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        ) { showLyrics ->
-                            if (showLyrics) {
-                                InlineLyricsView(
+                        ) { pane ->
+                            when (pane) {
+                                2 -> VideoSurface()
+                                1 -> InlineLyricsView(
                                     mediaMetadata = mediaMetadata,
-                                    showLyrics = showLyrics,
+                                    showLyrics = true,
                                     positionProvider = { effectivePosition },
                                 )
-                            } else {
-                                Thumbnail(
+                                else -> Thumbnail(
                                     sliderPositionProvider = sliderPositionProvider,
                                     modifier = Modifier.animateContentSize(),
                                     isPlayerExpanded = isExpandedProvider,
@@ -2069,7 +2160,7 @@ fun BottomSheetPlayer(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier =
                             Modifier
-                                .weight(if (showInlineLyrics) 0.65f else 1f, false)
+                                .weight(if (effectiveShowInlineLyrics) 0.65f else 1f, false)
                                 .animateContentSize()
                                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)),
                     ) {
@@ -2106,18 +2197,22 @@ fun BottomSheetPlayer(
                         val sliderPositionProvider = remember { { currentSliderPosition } }
                         val isExpandedProvider = remember(state) { { state.isExpanded } }
                         AnimatedContent(
-                            targetState = showInlineLyrics,
+                            targetState = when {
+                                videoModeOn -> 2
+                                effectiveShowInlineLyrics -> 1
+                                else -> 0
+                            },
                             label = "Lyrics",
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        ) { showLyrics ->
-                            if (showLyrics) {
-                                InlineLyricsView(
+                        ) { pane ->
+                            when (pane) {
+                                2 -> VideoSurface()
+                                1 -> InlineLyricsView(
                                     mediaMetadata = mediaMetadata,
-                                    showLyrics = showLyrics,
+                                    showLyrics = true,
                                     positionProvider = { effectivePosition },
                                 )
-                            } else {
-                                Thumbnail(
+                                else -> Thumbnail(
                                     sliderPositionProvider = sliderPositionProvider,
                                     modifier = Modifier.nestedScroll(state.preUpPostDownNestedScrollConnection),
                                     isPlayerExpanded = isExpandedProvider,
