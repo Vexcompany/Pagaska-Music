@@ -47,6 +47,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +63,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -116,11 +118,14 @@ import com.metrolist.music.ui.component.BottomSheetState
 import com.metrolist.music.ui.component.LocalBottomSheetPageState
 import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.ui.component.MediaMetadataListItem
+import com.metrolist.music.ui.component.PagaskaFilledButton
 import com.metrolist.music.ui.component.PagaskaOutlinedButton
 import com.metrolist.music.ui.component.PagaskaTextButton
 import com.metrolist.music.ui.menu.PlayerMenu
 import com.metrolist.music.ui.menu.QueueMenu
 import com.metrolist.music.ui.menu.SelectionMediaMetadataMenu
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoSliderColors
 import com.metrolist.music.ui.utils.ShowMediaInfo
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.makeTimeString
@@ -139,7 +144,6 @@ import androidx.compose.runtime.derivedStateOf
 import com.metrolist.music.constants.SleepTimerFadeOutKey
 import com.metrolist.music.constants.SleepTimerStopAfterCurrentSongKey
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.material3.Button
 
 
 @SuppressLint("UnrememberedMutableState")
@@ -588,6 +592,7 @@ fun Queue(
                                 onValueChange = { sleepTimerValue = it },
                                 valueRange = 5f..120f,
                                 steps = (120 - 5) / 5 - 1,
+                                colors = neoSliderColors(),
                                 modifier = Modifier.fillMaxWidth(),
                             )
 
@@ -598,7 +603,7 @@ fun Queue(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 if (isAtDefault) {
-                                    Button(
+                                    PagaskaFilledButton(
                                         onClick = {
                                             coroutineScope.launch {
                                                 context.safeDataStoreEdit { settings ->
@@ -611,10 +616,6 @@ fun Queue(
                                                 Toast.LENGTH_SHORT,
                                             ).show()
                                         },
-                                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                                        ),
                                     ) {
                                         Text(stringResource(R.string.set_as_default))
                                     }
@@ -843,6 +844,11 @@ fun Queue(
                                             Checkbox(
                                                 checked = window.mediaItem.mediaId in selection,
                                                 onCheckedChange = onCheckedChange,
+                                                colors = CheckboxDefaults.colors(
+                                                    checkedColor = NeoBrutalismPalette.Yellow,
+                                                    checkmarkColor = NeoBrutalismPalette.Ink,
+                                                    uncheckedColor = LocalContentColor.current,
+                                                ),
                                             )
                                         } else {
                                             if (!isListenTogetherGuest) {
@@ -1049,6 +1055,10 @@ fun Queue(
                             .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     ),
         ) {
+          CompositionLocalProvider(
+            LocalContentColor provides
+                if (pureBlack) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink,
+          ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1139,6 +1149,11 @@ fun Queue(
                         modifier = Modifier.weight(1f),
                     )
                     Checkbox(
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = NeoBrutalismPalette.Yellow,
+                            checkmarkColor = NeoBrutalismPalette.Ink,
+                            uncheckedColor = LocalContentColor.current,
+                        ),
                         checked = count == mutableQueueWindows.size && count > 0,
                         onCheckedChange = {
                             if (count == mutableQueueWindows.size) {
@@ -1175,6 +1190,7 @@ fun Queue(
             if (pureBlack) {
                 HorizontalDivider()
             }
+          }
         }
 
         val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsStateWithLifecycle()
@@ -1224,6 +1240,7 @@ fun Queue(
                 Icon(
                     painter = painterResource(R.drawable.shuffle),
                     contentDescription = null,
+                    tint = if (pureBlack) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink,
                     modifier = Modifier.alpha(finalAlpha),
                 )
             }
@@ -1231,6 +1248,7 @@ fun Queue(
             Icon(
                 painter = painterResource(R.drawable.expand_more),
                 contentDescription = null,
+                tint = if (pureBlack) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink,
                 modifier = Modifier.align(Alignment.Center),
             )
 
@@ -1251,6 +1269,7 @@ fun Queue(
                             },
                         ),
                     contentDescription = null,
+                    tint = if (pureBlack) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink,
                     modifier = Modifier.alpha(finalAlpha),
                 )
             }

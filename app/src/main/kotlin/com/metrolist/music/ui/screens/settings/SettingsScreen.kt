@@ -85,7 +85,8 @@ fun SettingsScreen(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.star),
                     title = { Text(stringResource(R.string.top_feature)) },
-                    description = { Text(stringResource(R.string.top_feature_settings_desc)) },
+                    // No description here: it was the only row in the group
+                    // with one, so this row stood taller than Appearance.
                     onClick = { navController.navigate("top_feature") }
                 ),
                 Material3SettingsItem(

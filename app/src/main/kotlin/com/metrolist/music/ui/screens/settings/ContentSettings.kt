@@ -15,7 +15,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -96,6 +99,7 @@ import com.metrolist.music.constants.ShowMonthlyListenersKey
 import com.metrolist.music.constants.MemoryNotificationKey
 import com.metrolist.music.constants.ShowWrappedCardKey
 import com.metrolist.music.constants.TopSize
+import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.EnumDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
@@ -109,19 +113,37 @@ import com.metrolist.music.ui.screens.lockscreen.LockScreenPhotoCropDialog
 import com.metrolist.music.ui.screens.lockscreen.deleteLockScreenPhoto
 import com.metrolist.music.ui.screens.lockscreen.hasLockScreenPhoto
 import com.metrolist.music.ui.screens.lockscreen.saveLockScreenPhoto
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.neoOutlinedTextFieldColors
+import com.metrolist.music.ui.theme.neoSliderColors
 import com.metrolist.music.ui.theme.neoSwitchColors
+import com.metrolist.music.ui.theme.neoTextField
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import java.io.File
 import java.net.Proxy
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ContentSettings(
-    navController: NavController
+    navController: NavController,
+    highlight: String? = null,
 ) {
+    // Top Feature deep link (lockscreen lyrics): scroll to the lyrics
+    // group and mark the row yellow for a few seconds.
+    var highlightActive by remember(highlight) { mutableStateOf(highlight != null) }
+    val lockscreenHighlightRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(highlight) {
+        if (highlight == "lockscreen") {
+            delay(350)
+            lockscreenHighlightRequester.bringIntoView()
+            delay(4500)
+            highlightActive = false
+        }
+    }
     val context = LocalContext.current
     val database = LocalDatabase.current
     // Used only before Android 13
@@ -211,12 +233,28 @@ fun ContentSettings(
         var tempProxyPassword by rememberSaveable { mutableStateOf(proxyPassword) }
         var authEnabled by rememberSaveable { mutableStateOf(proxyUsername.isNotBlank() || proxyPassword.isNotBlank()) }
 
-        AlertDialog(
-            onDismissRequest = { showProxyConfigurationDialog = false },
+        DefaultDialog(
+            onDismiss = { showProxyConfigurationDialog = false },
+            modifier = Modifier.fillMaxWidth(),
             title = {
                 Text(stringResource(R.string.config_proxy))
             },
-            text = {
+            buttons = {
+                PagaskaTextButton(onClick = { showProxyConfigurationDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+                PagaskaTextButton(
+                    onClick = {
+                        onProxyUrlChange(tempProxyUrl)
+                        onProxyUsernameChange(if (authEnabled) tempProxyUsername else "")
+                        onProxyPasswordChange(if (authEnabled) tempProxyPassword else "")
+                        showProxyConfigurationDialog = false
+                    }
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+        ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -236,10 +274,12 @@ fun ContentSettings(
                             trailingIcon = {
                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedDropdown)
                             },
-                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                            colors = neoOutlinedTextFieldColors(),
+                            shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                             modifier = Modifier
                                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                                 .fillMaxWidth()
+                                .neoTextField()
                         )
                         ExposedDropdownMenu(
                             expanded = expandedDropdown,
@@ -261,7 +301,9 @@ fun ContentSettings(
                         value = tempProxyUrl,
                         onValueChange = { tempProxyUrl = it },
                         label = { Text(stringResource(R.string.proxy_url)) },
-                        modifier = Modifier.fillMaxWidth()
+                        colors = neoOutlinedTextFieldColors(),
+                        shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                        modifier = Modifier.fillMaxWidth().neoTextField()
                     )
 
                     Row(
@@ -289,38 +331,22 @@ fun ContentSettings(
                                 value = tempProxyUsername,
                                 onValueChange = { tempProxyUsername = it },
                                 label = { Text(stringResource(R.string.proxy_username)) },
-                                modifier = Modifier.fillMaxWidth()
+                                colors = neoOutlinedTextFieldColors(),
+                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                                modifier = Modifier.fillMaxWidth().neoTextField()
                             )
                             OutlinedTextField(
                                 value = tempProxyPassword,
                                 onValueChange = { tempProxyPassword = it },
                                 label = { Text(stringResource(R.string.proxy_password)) },
-                                modifier = Modifier.fillMaxWidth()
+                                colors = neoOutlinedTextFieldColors(),
+                                shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
+                                modifier = Modifier.fillMaxWidth().neoTextField()
                             )
                         }
                     }
                 }
-            },
-            confirmButton = {
-                PagaskaTextButton(
-                    onClick = {
-                        onProxyUrlChange(tempProxyUrl)
-                        onProxyUsernameChange(if (authEnabled) tempProxyUsername else "")
-                        onProxyPasswordChange(if (authEnabled) tempProxyPassword else "")
-                        showProxyConfigurationDialog = false
-                    }
-                ) {
-                    Text(stringResource(R.string.save))
-                }
-            },
-            dismissButton = {
-                PagaskaTextButton(onClick = {
-                    showProxyConfigurationDialog = false
-                }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
+        }
     }
 
     var showContentLanguageDialog by rememberSaveable {
@@ -388,10 +414,18 @@ fun ContentSettings(
     }
 
     if (showProviderSelectionDialog) {
-        AlertDialog(
-            onDismissRequest = { showProviderSelectionDialog = false },
+        DefaultDialog(
+            onDismiss = { showProviderSelectionDialog = false },
+            modifier = Modifier.fillMaxWidth(),
             title = { Text(stringResource(R.string.lyrics_provider_selection)) },
-            text = {
+            buttons = {
+                PagaskaTextButton(
+                    onClick = { showProviderSelectionDialog = false }
+                ) {
+                    Text(stringResource(R.string.close))
+                }
+            },
+        ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -556,15 +590,7 @@ fun ContentSettings(
                         )
                     }
                 }
-            },
-            confirmButton = {
-                PagaskaTextButton(
-                    onClick = { showProviderSelectionDialog = false }
-                ) {
-                    Text(stringResource(R.string.close))
-                }
-            }
-        )
+        }
     }
 
     var showQuickPicksDialog by rememberSaveable {
@@ -597,10 +623,21 @@ fun ContentSettings(
     if (showTopLengthDialog) {
         var tempLength by rememberSaveable { mutableFloatStateOf(lengthTop.toFloat()) }
 
-        AlertDialog(
-            onDismissRequest = { showTopLengthDialog = false },
+        DefaultDialog(
+            onDismiss = { showTopLengthDialog = false },
+            modifier = Modifier.fillMaxWidth(),
             title = { Text(stringResource(R.string.top_length)) },
-            text = {
+            buttons = {
+                PagaskaTextButton(
+                    onClick = {
+                        onLengthTopChange(tempLength.toInt().toString())
+                        showTopLengthDialog = false
+                    }
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+        ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -611,21 +648,12 @@ fun ContentSettings(
                         value = tempLength,
                         onValueChange = { tempLength = it },
                         valueRange = 1f..100f,
-                        steps = 98
+                        steps = 98,
+                        colors = neoSliderColors(),
+                        modifier = Modifier.weight(1f),
                     )
                 }
-            },
-            confirmButton = {
-                PagaskaTextButton(
-                    onClick = {
-                        onLengthTopChange(tempLength.toInt().toString())
-                        showTopLengthDialog = false
-                    }
-                ) {
-                    Text(stringResource(R.string.save))
-                }
-            }
-        )
+        }
     }
 
     // Lock screen background: mode picker + own-photo flow (photo picker /
@@ -753,10 +781,18 @@ fun ContentSettings(
             )
         }
 
-        AlertDialog(
-            onDismissRequest = { showProviderPriorityDialog = false },
+        DefaultDialog(
+            onDismiss = { showProviderPriorityDialog = false },
+            modifier = Modifier.fillMaxWidth(),
             title = { Text(stringResource(R.string.lyrics_provider_priority)) },
-            text = {
+            buttons = {
+                PagaskaTextButton(
+                    onClick = { showProviderPriorityDialog = false }
+                ) {
+                    Text(stringResource(R.string.close))
+                }
+            },
+        ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -782,15 +818,7 @@ fun ContentSettings(
                             .weight(1f)
                     )
                 }
-            },
-            confirmButton = {
-                PagaskaTextButton(
-                    onClick = { showProviderPriorityDialog = false }
-                ) {
-                    Text(stringResource(R.string.close))
-                }
-            }
-        )
+        }
     }
 
     Column(
@@ -1035,6 +1063,7 @@ fun ContentSettings(
         Spacer(modifier = Modifier.height(27.dp))
 
         Material3SettingsGroup(
+            modifier = Modifier.bringIntoViewRequester(lockscreenHighlightRequester),
             title = stringResource(R.string.lyrics),
             items = listOf(
                 Material3SettingsItem(
@@ -1055,6 +1084,7 @@ fun ContentSettings(
                     onClick = { navController.navigate("settings/content/romanization") }
                 ),
                 Material3SettingsItem(
+                    isHighlighted = highlightActive && highlight == "lockscreen",
                     icon = painterResource(R.drawable.lyrics),
                     title = { Text(stringResource(R.string.lock_screen_lyrics)) },
                     description = { Text(stringResource(R.string.lock_screen_lyrics_desc)) },
@@ -1203,6 +1233,7 @@ fun ContentSettings(
                                     value = lockScreenBackgroundDim,
                                     onValueChange = onLockScreenBackgroundDimChange,
                                     valueRange = 0f..0.8f,
+                                    colors = neoSliderColors(),
                                 )
                             }
                         },

@@ -51,8 +51,11 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,7 +121,18 @@ val PaletteColors = listOf(
 @Composable
 fun ThemeScreen(
     navController: NavController,
+    highlight: String? = null,
 ) {
+    // Top Feature deep link (Neo Brutalism theme): this whole screen is
+    // the destination, so the controls card gets a thick pink outline
+    // for a few seconds instead of a scroll/highlighted row.
+    var highlightActive by remember(highlight) { mutableStateOf(highlight == "neo_theme") }
+    LaunchedEffect(highlight) {
+        if (highlight == "neo_theme") {
+            kotlinx.coroutines.delay(4500)
+            highlightActive = false
+        }
+    }
     val (darkMode, onDarkModeChange) = rememberEnumPreference(DarkModeKey, DarkMode.AUTO)
     val (pureBlack, onPureBlackChangeRaw) = rememberPreference(PureBlackKey, defaultValue = false)
     val (_, onPureBlackMiniPlayerChange) = rememberPreference(
@@ -157,7 +171,8 @@ fun ThemeScreen(
             pureBlack = pureBlack,
             onPureBlackChange = onPureBlackChange,
             selectedThemeColor = selectedThemeColor,
-            onSelectedThemeColorChange = handleColorSelection
+            onSelectedThemeColorChange = handleColorSelection,
+            isHighlighted = highlightActive
         )
     } else {
         PortraitThemeLayout(
@@ -167,7 +182,8 @@ fun ThemeScreen(
             pureBlack = pureBlack,
             onPureBlackChange = onPureBlackChange,
             selectedThemeColor = selectedThemeColor,
-            onSelectedThemeColorChange = handleColorSelection
+            onSelectedThemeColorChange = handleColorSelection,
+            isHighlighted = highlightActive
         )
     }
 
@@ -192,7 +208,8 @@ fun PortraitThemeLayout(
     pureBlack: Boolean,
     onPureBlackChange: (Boolean) -> Unit,
     selectedThemeColor: Color,
-    onSelectedThemeColorChange: (Color) -> Unit
+    onSelectedThemeColorChange: (Color) -> Unit,
+    isHighlighted: Boolean = false
 ) {
     Column(
         modifier = Modifier
@@ -223,7 +240,8 @@ fun PortraitThemeLayout(
             pureBlack = pureBlack,
             onPureBlackChange = onPureBlackChange,
             selectedThemeColor = selectedThemeColor,
-            onSelectedThemeColorChange = onSelectedThemeColorChange
+            onSelectedThemeColorChange = onSelectedThemeColorChange,
+            isHighlighted = isHighlighted
         )
 
         Spacer(modifier = Modifier.height(120.dp))
@@ -238,7 +256,8 @@ fun LandscapeThemeLayout(
     pureBlack: Boolean,
     onPureBlackChange: (Boolean) -> Unit,
     selectedThemeColor: Color,
-    onSelectedThemeColorChange: (Color) -> Unit
+    onSelectedThemeColorChange: (Color) -> Unit,
+    isHighlighted: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -280,7 +299,8 @@ fun LandscapeThemeLayout(
                 pureBlack = pureBlack,
                 onPureBlackChange = onPureBlackChange,
                 selectedThemeColor = selectedThemeColor,
-                onSelectedThemeColorChange = onSelectedThemeColorChange
+                onSelectedThemeColorChange = onSelectedThemeColorChange,
+                isHighlighted = isHighlighted
             )
 
             Spacer(modifier = Modifier.height(80.dp))
@@ -295,13 +315,17 @@ fun ThemeControls(
     pureBlack: Boolean,
     onPureBlackChange: (Boolean) -> Unit,
     selectedThemeColor: Color,
-    onSelectedThemeColorChange: (Color) -> Unit
+    onSelectedThemeColorChange: (Color) -> Unit,
+    isHighlighted: Boolean = false
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .neoCard(),
+            .neoCard(
+                outline = if (isHighlighted) NeoBrutalismPalette.Pink else null,
+                borderWidth = if (isHighlighted) 4.dp else NeoBrutalismMetrics.Border,
+            ),
         shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
         colors = CardDefaults.cardColors(
             containerColor = Color.Transparent

@@ -29,8 +29,13 @@ class TurntableWidgetReceiver : AppWidgetProvider() {
             } catch (e: Exception) {
                 // Service might be restricted in background
             }
+        } else {
+            // Idle views with working click intents until the app runs.
+            val views = idleTurntableWidgetViews(context)
+            appWidgetIds.forEach { widgetId ->
+                appWidgetManager.updateAppWidget(widgetId, views)
+            }
         }
-        // If service is not running, widget shows default layout until user opens app
     }
 
     override fun onReceive(context: Context, intent: Intent) {

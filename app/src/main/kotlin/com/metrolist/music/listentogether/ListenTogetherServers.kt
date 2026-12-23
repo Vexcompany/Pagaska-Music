@@ -90,6 +90,16 @@ object ListenTogetherServers {
             }
         val host = url.substringAfter("://").substringBefore('/').substringBefore('?')
         if (host.isBlank() || host.any { it.isWhitespace() }) return DEFAULT_BASE_URL
+        // The owner secret and profile photo must never travel in
+        // plaintext: a custom http:// server is upgraded to https://
+        // (and simply fails if it cannot speak TLS), except loopback
+        // addresses used for local development.
+        val hostName = host.substringBefore(':').lowercase()
+        val isLoopback =
+            hostName == "localhost" || hostName == "127.0.0.1" || hostName == "[::1]"
+        if (url.startsWith("http://") && !isLoopback) {
+            url = "https://" + url.substring(7)
+        }
         return url
     }
 

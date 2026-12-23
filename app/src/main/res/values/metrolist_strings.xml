@@ -1099,6 +1099,10 @@
     <string name="pagaska_bridge_match_tracks">Match %1$d tracks</string>
     <string name="pagaska_bridge_truncated_of_total">Only the first %1$d of %2$d tracks are imported in this session.</string>
     <string name="pagaska_bridge_truncated_session">Only the first %1$d tracks are imported in this session.</string>
+    <string name="pagaska_bridge_truncated_file_remainder">The rest of the file is not imported in this session. Split the file to import the remaining tracks.</string>
+    <string name="pagaska_bridge_truncated_link_remainder">The remaining tracks are not imported in this session, and importing the same link again starts from the first 500. To bring in the rest, export the playlist as a CSV/M3U file and import that (up to 2,000 tracks).</string>
+    <string name="pagaska_bridge_retry_settled_note">%1$d track(s) had no confident match, so they are not retried: repeating the same search would give the same result.</string>
+    <string name="pagaska_bridge_status_version_rejected">Only a different version was found (for example slowed + reverb), so this track was skipped</string>
     <string name="pagaska_bridge_failed_tracks">Not imported</string>
     <string name="pagaska_bridge_retry_failed">Retry %1$d failed</string>
     <string name="pagaska_bridge_cancel_import">Cancel import</string>
@@ -1347,4 +1351,41 @@
     <string name="recap_share_failed">Could not create the recap image.</string>
     <string name="recap_open_wrapped">Open Wrapped</string>
     <string name="recap_open_stats">Open stats</string>
+    <!-- Recap redesign: poster titles, intros, footers (Dec 22 fix batch) -->
+    <string name="recap_overview_title">Time you could hear</string>
+    <string name="recap_overview_intro">Every play in this period, added up. No account, no cloud — just this phone remembering.</string>
+    <string name="recap_top_songs_title">The ones that kept coming back</string>
+    <string name="recap_top_songs_intro">Your most replayed songs, and how much of your listening they took.</string>
+    <string name="recap_top_artists_title">Voices on repeat</string>
+    <string name="recap_top_artists_intro">The artists who soundtracked this period, ranked by time.</string>
+    <string name="recap_active_day_title">Your loudest day</string>
+    <string name="recap_active_day_intro">One day carried the period. Here is how the rest of it looked.</string>
+    <string name="recap_night_title">After-dark anthems</string>
+    <string name="recap_night_intro">What kept playing when the rest of the world went quiet.</string>
+    <string name="recap_empty_title">Nothing here yet</string>
+    <string name="recap_empty_chip">Play something, then come back</string>
+    <string name="recap_compare_first">First period on record</string>
+    <string name="recap_stat_songs">Songs</string>
+    <string name="recap_stat_artists">Artists</string>
+    <string name="recap_note_avg">That is about %1$s on each of your %2$d active days.</string>
+    <string name="recap_top_share">Top %1$d = %2$d%% of your listening</string>
+    <string name="recap_stat_active_days">Active days</string>
+    <string name="recap_stat_avg_day">Per active day</string>
+    <string name="recap_stat_streak">Day streak</string>
+    <string name="recap_share_by">%1$s\'s recap</string>
+    <!-- Share lyrics photo background + Dokter Taksaka safe fix (Dec 22 fix batch) -->
+    <string name="share_lyrics_source_wallpaper">Phone wallpaper</string>
+    <string name="share_lyrics_wallpaper_unavailable">Your phone wallpaper can\'t be read without photo permission. Pick your own photo instead.</string>
+    <string name="dokter_taksaka_fix_lyrics">Fetch missing lyrics now</string>
+    <string name="dokter_taksaka_fix_lyrics_desc">One tap tries to fetch lyrics for %1$d song(s) that have none yet. Nothing is deleted; duplicates, playlists, downloads, and cache are never touched.</string>
+    <string name="dokter_taksaka_fixing_lyrics">Fetching lyrics… %1$d of %2$d (tap again to stop)</string>
+    <string name="dokter_taksaka_fix_done">Lyrics fetch finished: %1$d found, %2$d still not found.</string>
+    <string name="dokter_taksaka_fix_stopped">Lyrics fetch stopped. Songs already fetched keep their lyrics.</string>
+    <!-- Audio/Video toggle (Irisan 1) -->
+    <string name="audio_mode">Audio</string>
+    <string name="video_mode">Video</string>
+    <string name="video_mode_loading">Video\u2026</string>
+    <string name="video_mode_failed">Couldn\'t load the video. Staying on audio.</string>
+    <string name="video_mode_unavailable_song">This song has no video version.</string>
+    <string name="video_mode_unavailable_casting">Video mode is unavailable while casting.</string>
 </resources>

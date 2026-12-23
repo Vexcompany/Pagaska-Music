@@ -71,7 +71,7 @@ class MetrolistWidgetManager @Inject constructor(
             circularAlbumArt = cachedCircularAlbumArt
             blurredArt = cachedBlurredArt
         } else {
-            albumArt = artworkUri?.let { loadAlbumArt(it, 300) }
+            albumArt = artworkUri?.let { loadAlbumArt(it, 192) }
             circularAlbumArt = albumArt?.let { getCircularBitmap(it) }
             blurredArt = albumArt?.let { blurredWidgetBackground(it) }
             // Update cache
@@ -152,7 +152,7 @@ class MetrolistWidgetManager @Inject constructor(
             }
             minWidth >= 180 && minHeight < 100 -> {
                 // 4x1 Wide - Single row with album art, song info, like and play buttons
-                createCompactWideRemoteViews(title, artist, albumArt, isPlaying, isLiked)
+                createCompactWideRemoteViews(title, artist, albumArt, blurredArt, isPlaying, isLiked)
             }
             else -> {
                 // Full layout
@@ -181,11 +181,14 @@ class MetrolistWidgetManager @Inject constructor(
         // bordered thumbnail so text never sits on raw artwork.
         if (blurredArt != null) {
             views.setImageViewBitmap(R.id.widget_bg_art, blurredArt)
+        } else {
+            // Clear any stale cover; idle art is the Neo gradient.
+            views.setImageViewResource(R.id.widget_bg_art, R.drawable.widget_bg_fallback)
         }
         if (albumArt != null) {
-            views.setImageViewBitmap(R.id.widget_album_art, getRoundedCornerBitmap(albumArt, 24f))
+            views.setImageViewBitmap(R.id.widget_album_art, getRoundedCornerBitmap(albumArt, 10f))
         } else {
-            views.setImageViewBitmap(R.id.widget_album_art, getRoundedDefaultIcon(24f))
+            views.setImageViewBitmap(R.id.widget_album_art, getRoundedDefaultIcon(10f))
         }
 
         // Set play/pause icon
@@ -198,7 +201,7 @@ class MetrolistWidgetManager @Inject constructor(
 
         // Set Progress Level
         if (duration > 0) {
-            val level = ((currentPosition.toDouble() / duration.toDouble()) * 10000).toInt()
+            val level = ((currentPosition.toDouble() / duration.toDouble()) * 10000).toInt().coerceIn(0, 10000)
             views.setInt(R.id.widget_progress_fill, "setImageLevel", level)
         } else {
             views.setInt(R.id.widget_progress_fill, "setImageLevel", 0)
@@ -247,7 +250,22 @@ class MetrolistWidgetManager @Inject constructor(
         }
         val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, paint)
-        
+        // Ink border baked into the bitmap, matching the layout frame.
+        val strokeWidth = (size / 64f).coerceAtLeast(3f)
+        val borderPaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            this.strokeWidth = strokeWidth
+            color = 0xFF111111.toInt()
+        }
+        val inset = strokeWidth / 2f
+        canvas.drawRoundRect(
+            RectF(inset, inset, size - inset, size - inset),
+            cornerRadius,
+            cornerRadius,
+            borderPaint,
+        )
+
         if (squareBitmap != bitmap) {
             squareBitmap.recycle()
         }
@@ -288,10 +306,10 @@ class MetrolistWidgetManager @Inject constructor(
 
         // Set album art with rounded corners
         if (albumArt != null) {
-            val roundedAlbumArt = getRoundedCornerBitmap(albumArt, 48f)
+            val roundedAlbumArt = getRoundedCornerBitmap(albumArt, 12f)
             views.setImageViewBitmap(R.id.widget_compact_album_art, roundedAlbumArt)
         } else {
-            views.setImageViewBitmap(R.id.widget_compact_album_art, getRoundedDefaultIcon(48f))
+            views.setImageViewBitmap(R.id.widget_compact_album_art, getRoundedDefaultIcon(12f))
         }
 
         // Set play/pause icon - using low style icons
@@ -309,6 +327,7 @@ class MetrolistWidgetManager @Inject constructor(
         title: String,
         artist: String,
         albumArt: Bitmap?,
+        blurredArt: Bitmap?,
         isPlaying: Boolean,
         isLiked: Boolean
     ): RemoteViews {
@@ -318,13 +337,19 @@ class MetrolistWidgetManager @Inject constructor(
         views.setTextViewText(R.id.widget_wide_song_title, title)
         views.setTextViewText(R.id.widget_wide_artist_name, artist)
 
-        // Set album art with rounded corners (48f to match 12dp at ~4x density for 48dp view)
+        // Same blurred-cover background as the full player; this is the
+        // widget size people actually keep on their home screen.
+        if (blurredArt != null) {
+            views.setImageViewBitmap(R.id.widget_wide_bg_art, blurredArt)
+        } else {
+            views.setImageViewResource(R.id.widget_wide_bg_art, R.drawable.widget_bg_fallback)
+        }
+
         if (albumArt != null) {
-            val roundedAlbumArt = getRoundedCornerBitmap(albumArt, 48f)
+            val roundedAlbumArt = getRoundedCornerBitmap(albumArt, 10f)
             views.setImageViewBitmap(R.id.widget_wide_album_art, roundedAlbumArt)
         } else {
-            // Create rounded default icon
-            views.setImageViewBitmap(R.id.widget_wide_album_art, getRoundedDefaultIcon(48f))
+            views.setImageViewBitmap(R.id.widget_wide_album_art, getRoundedDefaultIcon(10f))
         }
 
         // Set play/pause icon - using low style icons
@@ -374,7 +399,7 @@ class MetrolistWidgetManager @Inject constructor(
     private fun getCircularDefaultIcon(): Bitmap {
         // Get the launcher icon and make it circular
         val drawable = context.packageManager.getApplicationIcon(context.packageName)
-        val size = 300
+        val size = 192
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, size, size)
@@ -385,7 +410,7 @@ class MetrolistWidgetManager @Inject constructor(
     private fun getRoundedDefaultIcon(cornerRadius: Float): Bitmap {
         // Get the launcher icon and make it rounded
         val drawable = context.packageManager.getApplicationIcon(context.packageName)
-        val size = 300
+        val size = 192
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, size, size)
@@ -484,6 +509,109 @@ class MetrolistWidgetManager @Inject constructor(
             5,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+}
+
+/**
+ * Idle RemoteViews per size, sent by the receivers when MusicService is
+ * not running (fresh install, after reboot, service killed). Without
+ * this the launcher keeps showing initialLayout — the full player layout
+ * squeezed into every size, with empty background art and dead buttons —
+ * until the app is opened. No service is started from here.
+ */
+internal fun idleMusicWidgetViews(
+    context: Context,
+    options: Bundle,
+): RemoteViews {
+    val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+    val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+    fun broadcastIntent(
+        action: String,
+        requestCode: Int,
+    ): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            Intent(context, MusicWidgetReceiver::class.java).apply { this.action = action },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    val openApp =
+        PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    val playPause = broadcastIntent(MusicWidgetReceiver.ACTION_PLAY_PAUSE, 1)
+    val like = broadcastIntent(MusicWidgetReceiver.ACTION_LIKE, 2)
+
+    return when {
+        minWidth < 180 && minHeight < 100 ->
+            RemoteViews(context.packageName, R.layout.widget_compact_square).apply {
+                setOnClickPendingIntent(R.id.widget_compact_album_art, openApp)
+                setOnClickPendingIntent(R.id.widget_compact_play_container, playPause)
+            }
+        minWidth >= 180 && minHeight < 100 ->
+            RemoteViews(context.packageName, R.layout.widget_compact_wide).apply {
+                setTextViewText(R.id.widget_wide_song_title, context.getString(R.string.not_playing))
+                setTextViewText(R.id.widget_wide_artist_name, context.getString(R.string.tap_to_play))
+                setOnClickPendingIntent(R.id.widget_wide_album_art, openApp)
+                setOnClickPendingIntent(R.id.widget_wide_play_container, playPause)
+                setOnClickPendingIntent(R.id.widget_wide_like_button, like)
+            }
+        else ->
+            RemoteViews(context.packageName, R.layout.widget_music_player).apply {
+                setTextViewText(R.id.widget_song_title, context.getString(R.string.not_playing))
+                setTextViewText(R.id.widget_artist_name, context.getString(R.string.tap_to_play))
+                setInt(R.id.widget_progress_fill, "setImageLevel", 0)
+                setOnClickPendingIntent(R.id.widget_album_art, openApp)
+                setOnClickPendingIntent(R.id.widget_play_pause_container, playPause)
+                setOnClickPendingIntent(R.id.widget_like_button, like)
+                setOnClickPendingIntent(
+                    R.id.widget_prev_container,
+                    broadcastIntent(MusicWidgetReceiver.ACTION_PREVIOUS, 6),
+                )
+                setOnClickPendingIntent(
+                    R.id.widget_next_container,
+                    broadcastIntent(MusicWidgetReceiver.ACTION_NEXT, 7),
+                )
+            }
+    }
+}
+
+internal fun idleTurntableWidgetViews(context: Context): RemoteViews {
+    fun broadcastIntent(
+        action: String,
+        requestCode: Int,
+    ): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            Intent(context, TurntableWidgetReceiver::class.java).apply { this.action = action },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    return RemoteViews(context.packageName, R.layout.widget_turntable).apply {
+        setOnClickPendingIntent(
+            R.id.widget_turntable_album_art,
+            PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ),
+        )
+        setOnClickPendingIntent(
+            R.id.widget_turntable_play_container,
+            broadcastIntent(TurntableWidgetReceiver.ACTION_TURNTABLE_PLAY_PAUSE, 3),
+        )
+        setOnClickPendingIntent(
+            R.id.widget_turntable_prev_button,
+            broadcastIntent(TurntableWidgetReceiver.ACTION_TURNTABLE_PREVIOUS, 5),
+        )
+        setOnClickPendingIntent(
+            R.id.widget_turntable_next_button,
+            broadcastIntent(TurntableWidgetReceiver.ACTION_TURNTABLE_NEXT, 4),
         )
     }
 }

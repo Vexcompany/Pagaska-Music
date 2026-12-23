@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shown under the scrim before/without artwork, so an idle widget is
+     still Pagaska-coloured instead of a blank panel. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="45"
+        android:startColor="#F5E84B"
+        android:centerColor="#B8F35A"
+        android:endColor="#FF70A6"
+        android:type="linear" />
+    <corners android:radius="3dp" />
+</shape>

@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,7 @@ import com.metrolist.music.R
 import com.metrolist.music.db.entities.LyricsEntity
 import com.metrolist.music.db.entities.Song
 import com.metrolist.music.extensions.toMediaItem
+import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.theme.NeoBrutalismMetrics
@@ -70,7 +72,12 @@ import com.metrolist.music.ui.theme.neoPrimaryTextColor
 import com.metrolist.music.ui.theme.neoSecondaryTextColor
 import com.metrolist.music.ui.theme.neoTertiaryTextColor
 import com.metrolist.music.ui.utils.backToMain
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -91,14 +98,17 @@ private data class CacheReport(
 )
 
 /**
- * Dokter Taksaka: a read-only health check of the local library.
+ * Dokter Taksaka: a health check of the local library.
  *
  * Pagaska is Paskibra Gala Taksaka (SMKN 5 Kota Madiun); the doctor is
  * its mascot. This first version only *reports* — possible duplicate
  * songs, lyrics that failed or were never fetched, empty saved
  * playlists, and download/cache space including orphaned cache entries
  * (cache keys that no longer belong to any song in the database).
- * Nothing is deleted here and no schema changes are involved: every
+ * Nothing is deleted here and no schema changes are involved. The one
+ * repair offered is fetching missing/failed lyrics (lyrics cache only,
+ * reversible, cancellable); duplicates, playlists, downloads, and cache
+ * are only ever reported. Every
  * check reuses existing DAO flows ([com.metrolist.music.db.DatabaseDao]
  * songsByNameAsc / playlistsByNameAsc / downloadedSongsByNameAsc /
  * allSongs / lyrics) plus the same player/download caches the Storage
@@ -225,8 +235,11 @@ fun DokterTaksakaScreen(
     val missingLyricSongs = missingLyricIds.mapNotNull { songsById[it] }
     val orphanKeys = (cacheReport?.playerOrphanKeys ?: 0) +
         (cacheReport?.downloadOrphanKeys ?: 0)
+    // Missing (never fetched) lyrics count too: without them the verdict
+    // could say "All healthy" right above the never-fetched list.
     val issueCount = duplicateGroups.size + failedLyricSongs.size +
-        emptyPlaylists.size + orphanKeys + (cacheReport?.missingDownloads ?: 0)
+        missingLyricSongs.size + emptyPlaylists.size + orphanKeys +
+        (cacheReport?.missingDownloads ?: 0)
     val stillChecking = librarySongs == null || playlists == null ||
         lyricsScanning || (cacheReport == null && !cacheUnavailable)
 
@@ -234,6 +247,82 @@ fun DokterTaksakaScreen(
         playerConnection?.playQueue(
             ListQueue(title = queueTitle, items = listOf(song.toMediaItem())),
         )
+    }
+
+    // --- Safe one-tap fix: fetch missing/failed lyrics ---
+    // This is the only repair Dokter performs, because it is reversible
+    // and touches nothing but the lyrics cache: no song, playlist,
+    // download, or cache entry is deleted or merged, ever. Fetches run
+    // one at a time (gentle on providers/rate limits), transient
+    // failures are not stored as permanent LYRICS_NOT_FOUND, and tapping
+    // again stops the run; songs already fetched keep their lyrics.
+    val fixScope = rememberCoroutineScope()
+    var fixJob by remember { mutableStateOf<Job?>(null) }
+    var fixProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var fixResult by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var fixStopped by remember { mutableStateOf(false) }
+    val lyricsToFix = (missingLyricSongs + failedLyricSongs).distinctBy { it.id }
+
+    fun toggleLyricsFix() {
+        val running = fixJob
+        if (running?.isActive == true) {
+            running.cancel()
+            return
+        }
+        if (lyricsToFix.isEmpty()) return
+        fixResult = null
+        fixStopped = false
+        fixProgress = 0 to lyricsToFix.size
+        fixJob =
+            fixScope.launch {
+                var found = 0
+                var stillMissing = 0
+                try {
+                    val lyricsHelper =
+                        withContext(Dispatchers.IO) {
+                            EntryPointAccessors.fromApplication(
+                                context.applicationContext,
+                                com.metrolist.music.di.LyricsHelperEntryPoint::class.java,
+                            ).lyricsHelper()
+                        }
+                    lyricsToFix.forEachIndexed { index, song ->
+                        val metadata = song.toMediaMetadata()
+                        val fetched =
+                            runCatching {
+                                withContext(Dispatchers.IO) { lyricsHelper.getLyrics(metadata) }
+                            }.getOrNull()
+                        if (fetched != null && !fetched.isTransientFailure) {
+                            database.query {
+                                upsert(
+                                    LyricsEntity(metadata.id, fetched.lyrics, fetched.provider),
+                                )
+                            }
+                            if (fetched.lyrics == LyricsEntity.LYRICS_NOT_FOUND ||
+                                fetched.lyrics.isBlank()
+                            ) {
+                                stillMissing++
+                            } else {
+                                found++
+                            }
+                        } else {
+                            stillMissing++
+                        }
+                        fixProgress = (index + 1) to lyricsToFix.size
+                        // Small pause between songs: one-tap must not
+                        // hammer lyrics providers into rate-limiting.
+                        delay(250)
+                    }
+                    fixResult = found to stillMissing
+                } catch (e: CancellationException) {
+                    fixStopped = true
+                    throw e
+                } finally {
+                    fixProgress = null
+                    fixJob = null
+                    // Re-scan so the lists and verdict reflect the fix.
+                    refreshTick++
+                }
+            }
     }
 
     Column(
@@ -345,6 +434,44 @@ fun DokterTaksakaScreen(
                 description = stringResource(R.string.dokter_taksaka_lyrics_desc),
                 accent = NeoBrutalismPalette.Pink,
             ) {
+                if (!lyricsScanning && lyricsToFix.isNotEmpty()) {
+                    DokterCountLine(
+                        stringResource(
+                            R.string.dokter_taksaka_fix_lyrics_desc,
+                            lyricsToFix.size,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    DokterActionRow(
+                        label =
+                            fixProgress?.let { (done, total) ->
+                                stringResource(
+                                    R.string.dokter_taksaka_fixing_lyrics,
+                                    done,
+                                    total,
+                                )
+                            } ?: stringResource(R.string.dokter_taksaka_fix_lyrics),
+                        accent = NeoBrutalismPalette.Lime,
+                        onClick = { toggleLyricsFix() },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                fixResult?.let { (found, stillMissing) ->
+                    DokterCountLine(
+                        stringResource(
+                            R.string.dokter_taksaka_fix_done,
+                            found,
+                            stillMissing,
+                        ),
+                        color = neoSecondaryTextColor(),
+                    )
+                }
+                if (fixStopped) {
+                    DokterCountLine(
+                        stringResource(R.string.dokter_taksaka_fix_stopped),
+                        color = neoPrimaryTextColor(),
+                    )
+                }
                 when {
                     lyricsScanning ->
                         DokterOkLine(stringResource(R.string.dokter_taksaka_checking))

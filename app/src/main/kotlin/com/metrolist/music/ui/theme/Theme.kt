@@ -82,6 +82,24 @@ fun MetrolistTheme(
             onSecondaryContainer = NeoBrutalismPalette.Ink,
             tertiary = NeoBrutalismPalette.Pink,
             onTertiary = NeoBrutalismPalette.Ink,
+            // The 12 tokens below used to leak through from the dynamic
+            // seed (cover art / user-picked color), so chips, CSV cells,
+            // error cards and snackbars changed color with the song.
+            // Pin every one of them to the Neo palette in both themes.
+            // Accent containers keep Ink text (7.3:1 on Pink), matching
+            // primaryContainer/secondaryContainer above.
+            tertiaryContainer = NeoBrutalismPalette.Pink,
+            onTertiaryContainer = NeoBrutalismPalette.Ink,
+            surfaceVariant = if (darkTheme) NeoBrutalismPalette.MutedDark else NeoBrutalismPalette.Muted,
+            error = if (darkTheme) Color(0xFFFF8FAB) else Color(0xFFC21847),
+            onError = if (darkTheme) NeoBrutalismPalette.Ink else NeoBrutalismPalette.White,
+            errorContainer = if (darkTheme) Color(0xFF5F0F2A) else Color(0xFFFFD9E3),
+            onErrorContainer = if (darkTheme) Color(0xFFFFD9E3) else Color(0xFF5F0F2A),
+            inverseSurface = if (darkTheme) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink,
+            inverseOnSurface = if (darkTheme) NeoBrutalismPalette.Ink else NeoBrutalismPalette.Paper,
+            inversePrimary = if (darkTheme) NeoBrutalismPalette.YellowTextLight else NeoBrutalismPalette.Yellow,
+            surfaceTint = Color.Transparent,
+            scrim = NeoBrutalismPalette.Ink,
             surface = if (darkTheme) NeoBrutalismPalette.PaperDark else NeoBrutalismPalette.White,
             surfaceDim = if (darkTheme) Color(0xFF101010) else NeoBrutalismPalette.Muted,
             surfaceBright = if (darkTheme) Color(0xFF292929) else NeoBrutalismPalette.White,

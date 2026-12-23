@@ -158,24 +158,8 @@ import com.metrolist.music.lyrics.LyricsEntry
 import com.metrolist.music.lyrics.LyricsResyncHelper
 import com.metrolist.music.lyrics.LyricsTranslationHelper
 import com.metrolist.music.lyrics.LyricsUtils.findCurrentLineIndex
-import com.metrolist.music.lyrics.LyricsUtils.isBelarusian
-import com.metrolist.music.lyrics.LyricsUtils.isBulgarian
-import com.metrolist.music.lyrics.LyricsUtils.isChinese
-import com.metrolist.music.lyrics.LyricsUtils.isHindi
-import com.metrolist.music.lyrics.LyricsUtils.isJapanese
-import com.metrolist.music.lyrics.LyricsUtils.isKorean
-import com.metrolist.music.lyrics.LyricsUtils.isKyrgyz
-import com.metrolist.music.lyrics.LyricsUtils.isMacedonian
-import com.metrolist.music.lyrics.LyricsUtils.isRussian
-import com.metrolist.music.lyrics.LyricsUtils.isSerbian
-import com.metrolist.music.lyrics.LyricsUtils.isUkrainian
-import com.metrolist.music.lyrics.LyricsUtils.parseLyrics
 import com.metrolist.music.lyrics.LyricsUtils.parseLyricsOrEstimate
-import com.metrolist.music.lyrics.LyricsUtils.romanizeChinese
-import com.metrolist.music.lyrics.LyricsUtils.romanizeCyrillic
-import com.metrolist.music.lyrics.LyricsUtils.romanizeHindi
-import com.metrolist.music.lyrics.LyricsUtils.romanizeJapanese
-import com.metrolist.music.lyrics.LyricsUtils.romanizeKorean
+import com.metrolist.music.lyrics.LyricsUtils.romanize
 import com.metrolist.music.lyrics.lyricsTextLooksSynced
 import com.metrolist.music.ui.component.shimmer.ShimmerHost
 import com.metrolist.music.ui.component.shimmer.TextPlaceholder
@@ -274,107 +258,49 @@ fun OriginalLyrics(
 
     val enabledLanguages = decodedList.filter { (_, checked) -> checked }.map { (lang, _) -> lang }
 
+    // One path for every lyrics kind. Synced lyrics keep their real
+    // timestamps; plain YouTube Music lyrics (including ones starting
+    // with a section header like "[Intro]") get estimated line times
+    // from the song duration. The old split sent plain lyrics starting
+    // with "[" into the synced parser, which returned nothing, and the
+    // position loop below refused to run without a leading "[" at all,
+    // so plain lyrics never had an active line in this mode.
     val lines =
-        remember(lyrics, scope, mediaMetadata?.duration) {
+        remember(lyrics, scope, mediaMetadata?.duration, enabledLanguages, romanizeCyrillicByLine) {
             if (lyrics == null || lyrics == LYRICS_NOT_FOUND) {
                 emptyList()
-            } else if (lyrics.startsWith("[")) {
-                val parsedLines = parseLyrics(lyrics)
-
-                parsedLines
-                    .map { entry ->
-                        val newEntry =
-                            LyricsEntry(entry.time, entry.text, entry.words, agent = entry.agent, isBackground = entry.isBackground)
-
-                        scope.launch {
-                            val text = if (romanizeCyrillicByLine) entry.text else lyrics
-                            var value: String? = ""
-
-                            when {
-                                "Japanese" in enabledLanguages && isJapanese(text) && !isChinese(text) -> {
-                                    value =
-                                        romanizeJapanese(entry.text)
-                                }
-
-                                "Korean" in enabledLanguages && isKorean(text) -> {
-                                    value = romanizeKorean(entry.text)
-                                }
-
-                                "Chinese" in enabledLanguages && isChinese(text) -> {
-                                    value = romanizeChinese(entry.text)
-                                }
-
-                                "Hindi" in enabledLanguages && isHindi(text) -> {
-                                    value = romanizeHindi(entry.text)
-                                }
-
-                                "Ukrainian" in enabledLanguages && isUkrainian(text) -> {
-                                    value = romanizeCyrillic(entry.text)
-                                }
-
-                                "Russian" in enabledLanguages && isRussian(text) -> {
-                                    value = romanizeCyrillic(entry.text)
-                                }
-
-                                "Serbian" in enabledLanguages && isSerbian(text) -> {
-                                    value = romanizeCyrillic(entry.text)
-                                }
-
-                                "Bulgarian" in enabledLanguages && isBulgarian(text) -> {
-                                    value = romanizeCyrillic(entry.text)
-                                }
-
-                                "Belarusian" in enabledLanguages && isBelarusian(text) -> {
-                                    value = romanizeCyrillic(entry.text)
-                                }
-
-                                "Kyrgyz" in enabledLanguages && isKyrgyz(text) -> {
-                                    value = romanizeCyrillic(entry.text)
-                                }
-
-                                "Macedonian" in enabledLanguages && isMacedonian(text) -> {
-                                    value = romanizeCyrillic(entry.text)
-                                }
-                            }
-
-                            newEntry.romanizedTextFlow.value = value
-                        }
-
-                        newEntry
-                    }.let {
-                        listOf(LyricsEntry.HEAD_LYRICS_ENTRY) + it
-                    }
             } else {
-                // Plain lyrics (YouTube Music): estimated line times
-                // from the song duration so the active line follows
-                // playback instead of sitting untimed.
-                parseLyricsOrEstimate(lyrics, (mediaMetadata?.duration ?: 0) * 1000L)
-                    .map { estimated ->
-                    val line = estimated.text
-                    val newEntry = LyricsEntry(estimated.time, line, isEstimated = estimated.isEstimated)
-
-                    scope.launch {
-                        val text = if (romanizeCyrillicByLine) line else lyrics
-                        var value = newEntry.romanizedTextFlow.value
-
-                        when {
-                            "Japanese" in enabledLanguages && isJapanese(text) && !isChinese(text) -> value = romanizeJapanese(line)
-                            "Korean" in enabledLanguages && isKorean(text) -> value = romanizeKorean(line)
-                            "Chinese" in enabledLanguages && isChinese(text) -> value = romanizeChinese(line)
-                            "Hindi" in enabledLanguages && isHindi(text) -> value = romanizeHindi(line)
-                            "Ukrainian" in enabledLanguages && isUkrainian(text) -> value = romanizeCyrillic(line)
-                            "Russian" in enabledLanguages && isRussian(text) -> value = romanizeCyrillic(line)
-                            "Serbian" in enabledLanguages && isSerbian(text) -> value = romanizeCyrillic(line)
-                            "Bulgarian" in enabledLanguages && isBulgarian(text) -> value = romanizeCyrillic(line)
-                            "Belarusian" in enabledLanguages && isBelarusian(text) -> value = romanizeCyrillic(line)
-                            "Kyrgyz" in enabledLanguages && isKyrgyz(text) -> value = romanizeCyrillic(line)
-                            "Macedonian" in enabledLanguages && isMacedonian(text) -> value = romanizeCyrillic(line)
+                val parsed =
+                    parseLyricsOrEstimate(lyrics, (mediaMetadata?.duration ?: 0) * 1000L)
+                val hasRealTimestamps =
+                    parsed.any { !it.isEstimated } &&
+                        Regex("""\[\d{1,2}:\d{2}""").containsMatchIn(lyrics)
+                val entries =
+                    parsed.map { entry ->
+                        val newEntry =
+                            LyricsEntry(
+                                entry.time,
+                                entry.text,
+                                entry.words,
+                                agent = entry.agent,
+                                isBackground = entry.isBackground,
+                                isEstimated = entry.isEstimated,
+                            )
+                        if (enabledLanguages.isNotEmpty() && entry.text.isNotBlank()) {
+                            scope.launch {
+                                // romanize() returns null when nothing
+                                // applies (never ""), so the main line
+                                // can never be blanked by romanize-as-main.
+                                newEntry.romanizedTextFlow.value =
+                                    romanize(lyrics, entry.text, enabledLanguages, romanizeCyrillicByLine)
+                            }
                         }
-
-                        newEntry.romanizedTextFlow.value = value
+                        newEntry
                     }
-
-                    newEntry
+                if (hasRealTimestamps && entries.isNotEmpty()) {
+                    listOf(LyricsEntry.HEAD_LYRICS_ENTRY) + entries
+                } else {
+                    entries
                 }
             }
         }
@@ -511,6 +437,11 @@ fun OriginalLyrics(
         LyricsShareBackgroundSourceKey,
         LyricsShareBackgroundSource.COVER,
     )
+    // "Phone wallpaper" is a background choice of its own in the dialog.
+    // It reuses the photo pipeline (bitmap + transform + dim) once loaded,
+    // so it is tracked separately from the persisted source enum, which
+    // only knows cover/photo/camera.
+    var shareWallpaperSelected by remember { mutableStateOf(false) }
     var sharePhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var sharePhotoTransform by remember { mutableStateOf(LyricsPhotoTransform()) }
     var sharePhotoTextStyle by remember { mutableStateOf(LyricsShareTextStyle.POETIC) }
@@ -519,6 +450,7 @@ fun OriginalLyrics(
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     val sharePhotoFailedStr = stringResource(R.string.share_lyrics_photo_failed)
+    val shareWallpaperUnavailableStr = stringResource(R.string.share_lyrics_wallpaper_unavailable)
 
     // Decodes a picked/captured photo downsampled (see decodeLyricsSharePhoto)
     // and resets crop + auto-dim for the new image. Cancelling a picker never
@@ -536,6 +468,7 @@ fun OriginalLyrics(
             if (bitmap == null) {
                 Toast.makeText(context, sharePhotoFailedStr, Toast.LENGTH_SHORT).show()
             } else {
+                shareWallpaperSelected = false
                 sharePhotoBitmap = bitmap
                 sharePhotoTransform = LyricsPhotoTransform()
                 sharePhotoDimAlpha =
@@ -575,6 +508,28 @@ fun OriginalLyrics(
             shareCameraLauncher.launch(uri)
         }.onFailure {
             Toast.makeText(context, sharePhotoFailedStr, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Loads the phone wallpaper as the card background. Android usually
+    // guards the wallpaper bitmap behind photo permission, which Pagaska
+    // does not request; when the system refuses, say so honestly and open
+    // the photo picker instead of leaving a dead choice.
+    fun loadShareWallpaper() {
+        shareWallpaperSelected = true
+        shareBackgroundSource = LyricsShareBackgroundSource.PHOTO
+        scope.launch {
+            val bitmap = ComposeToImage.loadDeviceWallpaperBitmap(context)
+            if (bitmap == null) {
+                shareWallpaperSelected = false
+                Toast.makeText(context, shareWallpaperUnavailableStr, Toast.LENGTH_LONG).show()
+                launchSharePhotoPicker()
+            } else {
+                sharePhotoBitmap = bitmap
+                sharePhotoTransform = LyricsPhotoTransform()
+                sharePhotoDimAlpha =
+                    lyricsPhotoAutoDimAlpha(lyricsPhotoAverageLuminance(bitmap), sharePhotoTextStyle)
+            }
         }
     }
 
@@ -655,8 +610,8 @@ fun OriginalLyrics(
         selectedIndices.clear()
     }
 
-    LaunchedEffect(lyrics) {
-        if (lyrics.isNullOrEmpty() || !lyrics.startsWith("[")) {
+    LaunchedEffect(lyrics, lines) {
+        if (lyrics.isNullOrEmpty() || lines.isEmpty()) {
             currentLineIndex = -1
             return@LaunchedEffect
         }
@@ -1180,10 +1135,15 @@ fun OriginalLyrics(
 
                             val romanizedTextState by item.romanizedTextFlow.collectAsStateWithLifecycle()
                             val romanizedText = romanizedTextState
-                            val isRomanizedAvailable = romanizedText != null
+                            val isRomanizedAvailable = !romanizedText.isNullOrBlank()
 
                             val mainText = if (romanizeAsMain && isRomanizedAvailable) romanizedText else item.text
-                            val subText = if (romanizeAsMain && isRomanizedAvailable) item.text else romanizedText
+                            val subText =
+                                if (romanizeAsMain && isRomanizedAvailable) {
+                                    item.text
+                                } else {
+                                    romanizedText?.takeIf { it.isNotBlank() }
+                                }
 
                             val hasWordTimings = if (romanizeAsMain && isRomanizedAvailable) false else item.words?.isNotEmpty() == true
 
@@ -2294,6 +2254,58 @@ fun OriginalLyrics(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
+                        // Background choice first, always visible at the top
+                        // of the dialog in both lyrics modes: song cover,
+                        // phone wallpaper, your own photo, or camera.
+                        // Two chips per row so labels never squeeze at 360dp.
+                        Text(text = stringResource(id = R.string.share_lyrics_background_source), style = MaterialTheme.typography.titleMedium)
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.material3.FilterChip(
+                                    selected = shareBackgroundSource == LyricsShareBackgroundSource.COVER && !shareWallpaperSelected,
+                                    onClick = {
+                                        shareWallpaperSelected = false
+                                        shareBackgroundSource = LyricsShareBackgroundSource.COVER
+                                    },
+                                    label = { Text(stringResource(R.string.share_lyrics_source_cover)) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                androidx.compose.material3.FilterChip(
+                                    selected = shareWallpaperSelected,
+                                    onClick = { loadShareWallpaper() },
+                                    label = { Text(stringResource(R.string.share_lyrics_source_wallpaper)) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.material3.FilterChip(
+                                    selected = shareBackgroundSource == LyricsShareBackgroundSource.PHOTO && !shareWallpaperSelected,
+                                    onClick = {
+                                        val hadOwnPhoto = sharePhotoBitmap != null && !shareWallpaperSelected
+                                        shareWallpaperSelected = false
+                                        shareBackgroundSource = LyricsShareBackgroundSource.PHOTO
+                                        if (!hadOwnPhoto) launchSharePhotoPicker()
+                                    },
+                                    label = { Text(stringResource(R.string.share_lyrics_source_photo)) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                androidx.compose.material3.FilterChip(
+                                    selected = shareBackgroundSource == LyricsShareBackgroundSource.CAMERA && !shareWallpaperSelected,
+                                    onClick = {
+                                        val hadOwnPhoto = sharePhotoBitmap != null && !shareWallpaperSelected
+                                        shareWallpaperSelected = false
+                                        shareBackgroundSource = LyricsShareBackgroundSource.CAMERA
+                                        if (!hadOwnPhoto) launchShareCamera()
+                                    },
+                                    label = { Text(stringResource(R.string.share_lyrics_source_camera)) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
                         if (selectableLines.isNotEmpty()) {
                             Text(text = stringResource(id = R.string.share_lyrics_select_lines), style = MaterialTheme.typography.titleMedium)
                             Spacer(modifier = Modifier.height(8.dp))
@@ -2338,35 +2350,6 @@ fun OriginalLyrics(
                             }
 
                             Spacer(modifier = Modifier.height(12.dp))
-                        }
-
-                        Text(text = stringResource(id = R.string.share_lyrics_background_source), style = MaterialTheme.typography.titleMedium)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(vertical = 8.dp),
-                        ) {
-                            LyricsShareBackgroundSource.entries.forEach { source ->
-                                val label =
-                                    when (source) {
-                                        LyricsShareBackgroundSource.COVER -> stringResource(R.string.share_lyrics_source_cover)
-                                        LyricsShareBackgroundSource.PHOTO -> stringResource(R.string.share_lyrics_source_photo)
-                                        LyricsShareBackgroundSource.CAMERA -> stringResource(R.string.share_lyrics_source_camera)
-                                    }
-                                androidx.compose.material3.FilterChip(
-                                    selected = shareBackgroundSource == source,
-                                    onClick = {
-                                        shareBackgroundSource = source
-                                        if (sharePhotoBitmap == null) {
-                                            when (source) {
-                                                LyricsShareBackgroundSource.PHOTO -> launchSharePhotoPicker()
-                                                LyricsShareBackgroundSource.CAMERA -> launchShareCamera()
-                                                LyricsShareBackgroundSource.COVER -> Unit
-                                            }
-                                        }
-                                    },
-                                    label = { Text(label) },
-                                )
-                            }
                         }
 
                         Text(text = stringResource(id = R.string.share_lyrics_card_ratio), style = MaterialTheme.typography.titleMedium)

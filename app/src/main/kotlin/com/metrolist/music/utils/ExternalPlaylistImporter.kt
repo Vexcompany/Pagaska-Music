@@ -32,8 +32,19 @@ import java.text.Normalizer
 import kotlin.coroutines.resume
 
 private const val MAX_IMPORT_PAGES = 10
+
+/**
+ * Session cap for link imports. It is a matching-session limit, not a
+ * playlist limit: anything past it is reported as truncated in preview,
+ * report, done state, and the manifest, never silently dropped. File
+ * imports (CSV/M3U) have their own higher cap; see BridgeFileImporter.
+ */
 private const val MAX_IMPORT_ENTRIES = 500
 private const val IMPORT_TIMEOUT_MS = 60_000L // Keep provider fetches bounded.
+
+// The whole fetch (short-link resolution plus the embed scrape, which now
+// polls for the tracklist to render) gets more room than one provider step.
+private const val FETCH_TIMEOUT_MS = 90_000L
 
 enum class ExternalPlaylistSource { SPOTIFY, APPLE_MUSIC }
 
@@ -116,7 +127,7 @@ object PlaylistLinkParser {
 }
 
 object PlaylistLinkFetcher {
-    suspend fun fetch(context: Context, rawUrl: String): ExternalPlaylist = withTimeout(IMPORT_TIMEOUT_MS) {
+    suspend fun fetch(context: Context, rawUrl: String): ExternalPlaylist = withTimeout(FETCH_TIMEOUT_MS) {
         val resolvedUrl = if (PlaylistLinkParser.isSpotifyShortLink(rawUrl)) {
             withContext(Dispatchers.IO) { resolveSpotifyShortLink(rawUrl.trim()) }
         } else {
@@ -209,8 +220,19 @@ object PlaylistLinkFetcher {
                         val view = WebView(context)
                         webView = view
                         view.settings.javaScriptEnabled = true
-                        view.settings.domStorageEnabled = false
+                        // The embed player expects web storage; without it
+                        // some embeds never render the tracklist. The
+                        // WebView is throwaway and destroyed below.
+                        view.settings.domStorageEnabled = true
                         view.settings.loadsImagesAutomatically = false
+                        view.settings.userAgentString = USER_AGENT
+                        // Exactly one scrape per fetch. onPageFinished can
+                        // fire again for redirects / staged embed loads,
+                        // and parallel scrapes used to race: a fast failure
+                        // resumed the continuation and a slower success was
+                        // thrown away. The script itself polls for the
+                        // tracklist to render, so one injection is enough.
+                        val scrapeInjected = java.util.concurrent.atomic.AtomicBoolean(false)
                         view.webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView,
@@ -223,7 +245,9 @@ object PlaylistLinkFetcher {
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {
-                                if (url.startsWith("https://open.spotify.com/")) {
+                                if (url.startsWith("https://open.spotify.com/") &&
+                                    scrapeInjected.compareAndSet(false, true)
+                                ) {
                                     view.evaluateJavascript(SPOTIFY_SCRAPE_SCRIPT, null)
                                 }
                             }
@@ -373,13 +397,109 @@ object PlaylistLinkFetcher {
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
 
+    /**
+     * Spotify embed scrape. The tracklist renders asynchronously after
+     * onPageFinished, so the script first polls for rows (up to ~25s)
+     * instead of scraping once and failing on a slow embed. Selectors are
+     * layered: the known tracklist rows first, then ARIA rows, then plain
+     * track links, so a DOM change degrades instead of breaking outright.
+     * Failure messages distinguish "never rendered / blocked" from an
+     * empty or private playlist as far as the page lets us tell.
+     */
     private val SPOTIFY_SCRAPE_SCRIPT = """
         (async function () {
+          let finished = false;
+          const complete = payload => {
+            if (finished) return;
+            finished = true;
+            window.PagaskaSpotifyEmbed.onComplete(JSON.stringify(payload));
+          };
+          const fail = message => {
+            if (finished) return;
+            finished = true;
+            window.PagaskaSpotifyEmbed.onFailure(message);
+          };
           try {
             const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+            const parseDuration = text => {
+              const match = String(text || '').trim().match(/(?:(\d+):)?(\d{1,2}):(\d{2})/);
+              if (!match) return 0;
+              return ((Number(match[1] || 0) * 60 + Number(match[2])) * 60 + Number(match[3])) * 1000;
+            };
+            const trackIdOf = row => {
+              const link = row.querySelector('a[href*="/track/"]');
+              return (link?.getAttribute('href') || '').match(/\/track\/([A-Za-z0-9]{22})/)?.[1] || '';
+            };
+            const extractRow = (row, fallbackPosition) => {
+              const cells = [...row.querySelectorAll('[role="gridcell"]')];
+              const titleLink = row.querySelector('a[data-testid="internal-track-link"]') ||
+                row.querySelector('a[href*="/track/"]');
+              const title = (titleLink?.innerText || cells[0]?.innerText || '').trim();
+              const artistLinks = [...row.querySelectorAll('a[href*="/artist/"]')]
+                .map(link => link.innerText.trim()).filter(Boolean);
+              const artist = (artistLinks.length ? artistLinks.join(', ') :
+                (cells[1]?.innerText || '')).trim();
+              const albumLink = row.querySelector('a[href*="/album/"]');
+              const album = (albumLink?.innerText || cells[2]?.innerText || '').trim();
+              const lastCell = cells.length ? cells[cells.length - 1].innerText : '';
+              const durationMs = parseDuration(lastCell) || parseDuration(row.innerText);
+              if (!title || !artist) return null;
+              const position = Number(row.getAttribute('aria-rowindex')) || fallbackPosition;
+              return { position, title, artist, album, trackId: trackIdOf(row), durationMs };
+            };
+            const collectRows = base => {
+              let rows = [...document.querySelectorAll('[data-testid="tracklist-row"]')];
+              if (!rows.length) {
+                rows = [...document.querySelectorAll('[role="row"][aria-rowindex]')]
+                  .filter(row => row.querySelector('a[href*="/track/"]'));
+              }
+              if (rows.length) {
+                return rows.map((row, index) => extractRow(row, base + index)).filter(Boolean);
+              }
+              // Last resort: bare track links. The row container is the
+              // nearest list/row ancestor; artist links inside it (or in
+              // its parent) name the artist.
+              const seen = new Set();
+              const found = [];
+              [...document.querySelectorAll('a[href*="/track/"]')].forEach(link => {
+                const container = link.closest('[role="row"], li') || link.parentElement;
+                if (!container || seen.has(container)) return;
+                seen.add(container);
+                const item = extractRow(container, base + found.length);
+                if (item) found.push(item);
+              });
+              return found;
+            };
+            const pageText = () => (document.body?.innerText || '').toLowerCase();
+            // Wait for the tracklist to render. A slow embed, a consent
+            // wall, or a region block all look like "no rows yet" at
+            // onPageFinished; only the deadline tells them apart.
+            const renderDeadline = Date.now() + 25000;
+            let rendered = collectRows(0);
+            while (!rendered.length && Date.now() < renderDeadline) {
+              const text = pageText();
+              if (text.includes('this playlist is unavailable') ||
+                  text.includes('page not found') ||
+                  text.includes('couldn\'t find')) {
+                fail('Spotify says this playlist is unavailable. Check the link and that the playlist is public.');
+                return;
+              }
+              await wait(400);
+              rendered = collectRows(0);
+            }
+            if (!rendered.length) {
+              const text = pageText();
+              const blocked = text.includes('log in') || text.includes('sign up') ||
+                text.includes('cookie') || text.includes('consent');
+              fail(blocked
+                ? 'The Spotify embed did not show a public tracklist (it may need sign-in or consent, or be region-blocked). Make sure the playlist is public and try again.'
+                : 'The Spotify embed did not finish showing its tracklist in time. Check your connection and try again.');
+              return;
+            }
             const found = new Map();
             let scroller = null;
-            const firstRow = document.querySelector('[data-testid="tracklist-row"]');
+            const firstRow = document.querySelector('[data-testid="tracklist-row"]') ||
+              document.querySelector('[role="row"][aria-rowindex]');
             for (let node = firstRow; node; node = node.parentElement) {
               const style = getComputedStyle(node);
               if ((style.overflowY === 'auto' || style.overflowY === 'scroll') &&
@@ -387,42 +507,47 @@ object PlaylistLinkFetcher {
             }
             scroller = scroller || document.scrollingElement || document.documentElement;
             let stable = 0;
-            for (let page = 0; page < 10 && found.size < 500; page++) {
-              const rows = [...document.querySelectorAll('[data-testid="tracklist-row"]')];
-              const rowHeight = rows[0]?.getBoundingClientRect().height || 56;
+            for (let page = 0; page < 40 && found.size < 500; page++) {
+              const rowHeight = firstRow?.getBoundingClientRect().height || 56;
               const base = Math.round(scroller.scrollTop / rowHeight);
-              rows.forEach((row, index) => {
-                const cells = [...row.querySelectorAll('[role="gridcell"]')];
-                const titleLink = row.querySelector('a[data-testid="internal-track-link"]');
-                const trackId = (titleLink?.getAttribute('href') || '').match(/\/track\/([A-Za-z0-9]{22})/)?.[1] || '';
-                const title = (titleLink?.innerText || cells[0]?.innerText || '').trim();
-                const artist = (cells[1]?.innerText || '').trim();
-                const album = (cells[2]?.innerText || '').trim();
-                const duration = (cells[cells.length - 1]?.innerText || '').trim();
-                if (!title || !artist) return;
-                const position = Number(row.getAttribute('aria-rowindex')) || base + index;
-                const key = String(position);
-                const match = duration.match(/^(\d+):(\d{1,2})$/);
-                found.set(key, {
-                  title, artist, album, trackId,
-                  durationMs: match ? (Number(match[1]) * 60 + Number(match[2])) * 1000 : 0
-                });
+              collectRows(base).forEach(item => {
+                // Position key keeps duplicate tracks in the playlist;
+                // a trackId key would collapse them into one.
+                found.set(String(item.position), item);
               });
               const before = found.size;
-              scroller.scrollTop = Math.min(scroller.scrollTop + Math.max(400, scroller.clientHeight * 0.85), scroller.scrollHeight);
-              await wait(350);
-              const afterRows = document.querySelectorAll('[data-testid="tracklist-row"]').length;
-              if (found.size === before && afterRows === rows.length) stable++; else stable = 0;
-              if (stable >= 4 || scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8) break;
+              scroller.scrollTop = Math.min(
+                scroller.scrollTop + Math.max(400, scroller.clientHeight * 0.85),
+                scroller.scrollHeight);
+              window.scrollTo(0, document.documentElement.scrollHeight);
+              await wait(300);
+              collectRows(base).forEach(item => {
+                found.set(String(item.position), item);
+              });
+              if (found.size === before) stable++; else stable = 0;
+              const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8;
+              if (stable >= 5 || (atBottom && stable >= 2)) break;
             }
-            const title = (document.querySelector('h1')?.innerText || document.querySelector('meta[property="og:title"]')?.content || document.title || 'Spotify Playlist').trim();
+            const title = (document.querySelector('h1')?.innerText ||
+              document.querySelector('meta[property="og:title"]')?.content ||
+              document.title || 'Spotify Playlist').trim();
             const artwork = document.querySelector('meta[property="og:image"]')?.content || '';
-            const tracks = [...found.entries()].sort((a,b) => Number(a[0]) - Number(b[0])).map(entry => entry[1]);
-            if (!tracks.length) throw new Error('Spotify embed tidak menampilkan tracklist publik.');
-            const totalTracks = Number(document.querySelector('[role="grid"]')?.getAttribute('aria-rowcount')) || 0;
-            window.PagaskaSpotifyEmbed.onComplete(JSON.stringify({title, artwork, tracks, totalTracks}));
+            const tracks = [...found.entries()]
+              .sort((a, b) => Number(a[0]) - Number(b[0]))
+              .map(entry => entry[1])
+              .map(({ position, ...track }) => track);
+            if (!tracks.length) {
+              fail('The Spotify embed showed no tracks. Make sure the playlist is public and not empty.');
+              return;
+            }
+            let totalTracks = Number(document.querySelector('[role="grid"]')?.getAttribute('aria-rowcount')) || 0;
+            if (!totalTracks) {
+              const countMatch = pageText().match(/(\d[\d,]*)\s+(songs|tracks)\b/);
+              if (countMatch) totalTracks = Number(countMatch[1].replace(/,/g, '')) || 0;
+            }
+            complete({ title, artwork, tracks, totalTracks });
           } catch (error) {
-            window.PagaskaSpotifyEmbed.onFailure(String(error));
+            fail('Reading the Spotify embed failed: ' + String(error));
           }
         })();
     """.trimIndent()
@@ -459,12 +584,39 @@ internal fun resolveAppleMusicNextUrl(
  * version penalties, an album tie-breaker, and an ambiguity margin. Search
  * failures are distinguished from "not found" so the report can retry only
  * what actually failed. Threshold stays 0.70.
+ *
+ * Candidates: searchSummary shelves already carry video uploads as
+ * SongItem with isVideoSong (there is no separate VideoItem type), but the
+ * summary only shows a few per shelf. When the summary yields no confident
+ * match, a filtered song search and then a filtered video search add the
+ * long tail as fallback candidates; official audio still outranks a video
+ * upload of the same recording.
  */
 object PlaylistTrackMatcher {
     private const val ACCEPT_THRESHOLD = 0.70
+
+    // Ambiguity margins: a near-perfect winner (1.00 vs a 0.98 re-release)
+    // is a clear winner, not an ambiguity; only a near-tie at that level
+    // (< 0.01 apart, e.g. identical twins) stays ambiguous. Below the
+    // clear-winner bar the wider 0.03 margin still applies. An ISRC hit
+    // scoring at least 0.85 is the same recording by identity and is never
+    // rejected for ambiguity.
     private const val AMBIGUITY_MARGIN = 0.03
+    private const val CLEAR_WINNER_SCORE = 0.95
+    private const val CLEAR_WINNER_MARGIN = 0.01
+    private const val ISRC_IDENTITY_SCORE = 0.85
+
+    // Ranking-only penalty for video uploads: official audio wins ties,
+    // but a lone video candidate is judged on its raw score.
+    private const val VIDEO_RANK_PENALTY = 0.06
+
     private const val TRACK_TIMEOUT_MS = 15_000L
     private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+
+    // Shared rate-limit cooldown: one 429 pauses every concurrent search
+    // instead of three workers hammering a limiting server in parallel.
+    @Volatile
+    private var rateLimitCooldownUntilMs = 0L
 
     suspend fun matchEntries(
         entries: List<PlaylistImportEntry>,
@@ -515,7 +667,7 @@ object PlaylistTrackMatcher {
         // ISRC first when the source provides one; the hit still has to pass
         // the same score bar, and a miss falls through to text search.
         entry.isrc?.takeIf(String::isNotBlank)?.let { isrc ->
-            when (val outcome = search(entry, isrc)) {
+            when (val outcome = search(isrc, filter = null)) {
                 is SearchOutcome.Found -> {
                     val evaluated = evaluate(entry, outcome.candidates, BridgeMatchMethod.ISRC)
                     if (evaluated.status == BridgeMatchStatus.MATCHED) {
@@ -538,24 +690,47 @@ object PlaylistTrackMatcher {
             )
         }
         val query = listOf(entry.title, entry.artist).filter(String::isNotBlank).joinToString(" ")
-        return when (val outcome = search(entry, query)) {
-            is SearchOutcome.Found -> {
-                val evaluated = evaluate(entry, outcome.candidates, BridgeMatchMethod.SEARCH)
-                // An ISRC search that died on the network must not be
-                // reported as a clean "not found".
-                if (evaluated.status == BridgeMatchStatus.NOT_FOUND && lastFailure != null) {
-                    evaluated.copy(status = lastFailure)
-                } else {
-                    evaluated
+
+        // Summary first (one request, songs + videos shelves). Only when it
+        // cannot decide do the filtered searches spend more quota: songs
+        // first, then videos as the fallback pool for tracks that exist
+        // only as a video upload. An ambiguous summary is final; more
+        // candidates cannot un-tie it.
+        var candidates = emptyList<SongItem>()
+        var evaluated: BridgeTrackResult? = null
+        val stages = listOf(null, YouTube.SearchFilter.FILTER_SONG, YouTube.SearchFilter.FILTER_VIDEO)
+        for (filter in stages) {
+            when (val outcome = search(query, filter)) {
+                is SearchOutcome.Found -> {
+                    candidates = (candidates + outcome.candidates).distinctBy { it.id }
+                    evaluated = evaluate(entry, candidates, BridgeMatchMethod.SEARCH)
+                    if (evaluated.status == BridgeMatchStatus.MATCHED ||
+                        evaluated.status == BridgeMatchStatus.AMBIGUOUS
+                    ) {
+                        return evaluated
+                    }
                 }
+                is SearchOutcome.Failed -> lastFailure = outcome.status
             }
-            is SearchOutcome.Failed -> BridgeTrackResult(
-                entry = entry,
-                song = null,
-                status = outcome.status,
-                method = BridgeMatchMethod.SEARCH,
-                score = 0.0,
-            )
+        }
+        val result = evaluated ?: BridgeTrackResult(
+            entry = entry,
+            song = null,
+            status = lastFailure ?: BridgeMatchStatus.NOT_FOUND,
+            method = BridgeMatchMethod.SEARCH,
+            score = 0.0,
+        )
+        // A search stage that died on the network must not be reported as a
+        // clean "not found" / "no confident match": the candidate pool was
+        // incomplete, so the honest, retryable status wins. A wrong-version
+        // verdict stays: it is a decision about what was found.
+        return if (lastFailure != null &&
+            (result.status == BridgeMatchStatus.NOT_FOUND ||
+                result.status == BridgeMatchStatus.BELOW_THRESHOLD)
+        ) {
+            result.copy(status = lastFailure)
+        } else {
+            result
         }
     }
 
@@ -564,61 +739,112 @@ object PlaylistTrackMatcher {
         data class Failed(val status: BridgeMatchStatus) : SearchOutcome
     }
 
-    /** One search, retried once with backoff on network / rate-limit errors. */
-    private suspend fun search(entry: PlaylistImportEntry, query: String): SearchOutcome {
+    /**
+     * One search (summary when [filter] is null, filtered otherwise),
+     * retried only when the failure can plausibly heal: timeout, network,
+     * and rate-limit get exponential backoff with jitter; deterministic
+     * failures (HTTP 4xx other than 429, unparsable responses) return at
+     * once instead of burning quota on the identical request.
+     */
+    private suspend fun search(
+        query: String,
+        filter: YouTube.SearchFilter?,
+    ): SearchOutcome {
         var attempt = 0
         while (true) {
             attempt++
+            awaitRateLimitCooldown()
             try {
-                val result = withTimeout(TRACK_TIMEOUT_MS) { YouTube.searchSummary(query) }
-                val page = result.getOrElse { error ->
-                    // searchSummary wraps its body in runCatching, which also
-                    // captures cancellation: unwrap it so user cancel and the
-                    // per-track timeout keep their real meaning.
+                val result = withTimeout(TRACK_TIMEOUT_MS) {
+                    if (filter == null) {
+                        YouTube.searchSummary(query).map { page ->
+                            page.summaries.flatMap { it.items }
+                        }
+                    } else {
+                        YouTube.search(query, filter).map { it.items }
+                    }
+                }
+                val items = result.getOrElse { error ->
+                    // The search calls wrap their body in runCatching, which
+                    // also captures cancellation: unwrap it so user cancel
+                    // and the per-track timeout keep their real meaning.
                     when (error) {
                         is TimeoutCancellationException ->
-                            throw SearchException(BridgeMatchStatus.TIMEOUT, error)
+                            throw SearchException(BridgeMatchStatus.TIMEOUT, retryable = true, error)
                         is CancellationException -> throw error
-                        else -> throw SearchException(classifySearchError(error), error)
+                        else -> throw classifySearchError(error)
                     }
                 }
                 return SearchOutcome.Found(
-                    page.summaries.flatMap { it.items }
-                        .filterIsInstance<SongItem>()
+                    items.filterIsInstance<SongItem>()
+                        // Podcast episodes are not music tracks; a video
+                        // upload (isVideoSong) stays as a fallback.
+                        .filterNot { it.isEpisode }
                         .distinctBy { it.id },
                 )
             } catch (timeout: TimeoutCancellationException) {
                 if (!currentCoroutineContext().isActive) throw timeout
-                return SearchOutcome.Failed(BridgeMatchStatus.TIMEOUT)
+                if (attempt >= 2) return SearchOutcome.Failed(BridgeMatchStatus.TIMEOUT)
+                delay(backoffMs(BridgeMatchStatus.TIMEOUT, attempt))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: SearchException) {
-                if (failure.status == BridgeMatchStatus.TIMEOUT || attempt >= 2) {
+                if (failure.status == BridgeMatchStatus.FAILED_RATE_LIMITED) {
+                    rateLimitCooldownUntilMs =
+                        System.currentTimeMillis() + backoffMs(failure.status, attempt)
+                }
+                val maxAttempts = when (failure.status) {
+                    BridgeMatchStatus.TIMEOUT -> 2
+                    else -> 3
+                }
+                if (!failure.retryable || attempt >= maxAttempts) {
                     return SearchOutcome.Failed(failure.status)
                 }
-                delay(if (failure.status == BridgeMatchStatus.FAILED_RATE_LIMITED) 2_000 else 800)
+                delay(backoffMs(failure.status, attempt))
             } catch (exception: Exception) {
-                if (attempt >= 2) {
-                    return SearchOutcome.Failed(classifySearchError(exception))
+                val failure = classifySearchError(exception)
+                if (!failure.retryable || attempt >= 3) {
+                    return SearchOutcome.Failed(failure.status)
                 }
-                delay(800)
+                delay(backoffMs(failure.status, attempt))
             }
         }
     }
 
+    private suspend fun awaitRateLimitCooldown() {
+        val remaining = rateLimitCooldownUntilMs - System.currentTimeMillis()
+        if (remaining > 0) delay(minOf(remaining, 10_000L))
+    }
+
+    /** Exponential backoff with jitter, slower for rate limits. */
+    private fun backoffMs(status: BridgeMatchStatus, attempt: Int): Long {
+        val base = when (status) {
+            BridgeMatchStatus.FAILED_RATE_LIMITED -> 2_500L shl (attempt - 1)
+            BridgeMatchStatus.TIMEOUT -> 1_000L
+            else -> 800L shl (attempt - 1)
+        }
+        return base + kotlin.random.Random.nextLong(0, 401)
+    }
+
     private class SearchException(
         val status: BridgeMatchStatus,
+        val retryable: Boolean,
         cause: Throwable,
     ) : Exception(cause)
 
-    private fun classifySearchError(error: Throwable): BridgeMatchStatus {
-        val text = generateSequence(error) { it.cause }
-            .joinToString(" ") { it.message.orEmpty() }
-            .lowercase()
-        return if ("429" in text || "rate limit" in text || "too many" in text) {
-            BridgeMatchStatus.FAILED_RATE_LIMITED
-        } else {
-            BridgeMatchStatus.FAILED_NETWORK
+    private fun classifySearchError(error: Throwable): SearchException {
+        val chain = generateSequence(error) { it.cause }.toList()
+        val text = chain.joinToString(" ") { it.message.orEmpty() }.lowercase()
+        return when {
+            "429" in text || "rate limit" in text || "too many" in text ->
+                SearchException(BridgeMatchStatus.FAILED_RATE_LIMITED, retryable = true, error)
+            // Client errors and unparsable responses will answer the same
+            // way on an identical retry; do not repeat them.
+            Regex("\\b(400|401|403|404|410)\\b").containsMatchIn(text) ||
+                chain.any { it is kotlinx.serialization.SerializationException } ->
+                SearchException(BridgeMatchStatus.FAILED_NETWORK, retryable = false, error)
+            else ->
+                SearchException(BridgeMatchStatus.FAILED_NETWORK, retryable = true, error)
         }
     }
 
@@ -631,9 +857,24 @@ object PlaylistTrackMatcher {
         if (candidates.isEmpty()) {
             return BridgeTrackResult(entry, null, BridgeMatchStatus.NOT_FOUND, method, 0.0)
         }
-        val scored = candidates
+        // Wrong-version candidates never compete: a slowed+reverb upload
+        // must not win, tie, or make the real recording look ambiguous.
+        val (allowed, rejected) = candidates.partition { !isHardVersionMismatch(entry.title, it.title) }
+        if (allowed.isEmpty()) {
+            val bestRejected = rejected.maxOfOrNull { scoreCandidate(entry, it, applyHardCap = false) } ?: 0.0
+            return if (bestRejected >= 0.50) {
+                // Something clearly recognisable exists, but only in a
+                // version the source is not. Say so per track.
+                BridgeTrackResult(entry, null, BridgeMatchStatus.VERSION_REJECTED, method, bestRejected)
+            } else {
+                BridgeTrackResult(entry, null, BridgeMatchStatus.BELOW_THRESHOLD, method, bestRejected)
+            }
+        }
+        val scored = allowed
             .map { song -> song to scoreCandidate(entry, song) }
-            .sortedByDescending { it.second }
+            .sortedByDescending { (song, score) ->
+                score - if (song.isVideoSong) VIDEO_RANK_PENALTY else 0.0
+            }
         val (best, bestScore) = scored.first()
         if (bestScore < ACCEPT_THRESHOLD) {
             return BridgeTrackResult(
@@ -641,24 +882,44 @@ object PlaylistTrackMatcher {
             )
         }
         val runnerUp = scored.getOrNull(1)
-        if (runnerUp != null &&
-            runnerUp.first.id != best.id &&
-            runnerUp.second >= ACCEPT_THRESHOLD &&
-            bestScore - runnerUp.second < AMBIGUITY_MARGIN
-        ) {
-            return BridgeTrackResult(entry, null, BridgeMatchStatus.AMBIGUOUS, method, bestScore)
+        if (runnerUp != null && runnerUp.first.id != best.id) {
+            val bestRank = bestScore - if (best.isVideoSong) VIDEO_RANK_PENALTY else 0.0
+            val runnerRank = runnerUp.second -
+                if (runnerUp.first.isVideoSong) VIDEO_RANK_PENALTY else 0.0
+            val margin = when {
+                method == BridgeMatchMethod.ISRC && bestScore >= ISRC_IDENTITY_SCORE -> 0.0
+                bestScore >= CLEAR_WINNER_SCORE -> CLEAR_WINNER_MARGIN
+                else -> AMBIGUITY_MARGIN
+            }
+            if (runnerUp.second >= ACCEPT_THRESHOLD && bestRank - runnerRank < margin) {
+                return BridgeTrackResult(entry, null, BridgeMatchStatus.AMBIGUOUS, method, bestScore)
+            }
         }
         return BridgeTrackResult(entry, best, BridgeMatchStatus.MATCHED, method, bestScore)
     }
 
-    internal fun scoreCandidate(entry: PlaylistImportEntry, song: SongItem): Double {
+    internal fun scoreCandidate(entry: PlaylistImportEntry, song: SongItem): Double =
+        scoreCandidate(entry, song, applyHardCap = true)
+
+    private fun scoreCandidate(
+        entry: PlaylistImportEntry,
+        song: SongItem,
+        applyHardCap: Boolean,
+    ): Double {
         // Multi-word version phrases collapse to one token for title
         // similarity, so "Slowed Down" is not punished more than
-        // "Karaoke" before the version penalty even applies.
-        val titleScore = tokenSimilarity(
-            collapseVersionPhrases(entry.title),
-            collapseVersionPhrases(song.title),
-        )
+        // "Karaoke" before the version penalty even applies. The
+        // recognisability score (applyHardCap = false, used only to tell
+        // "only a wrong version exists" from "nothing recognisable")
+        // strips version phrases entirely instead.
+        val titleScore = if (applyHardCap) {
+            tokenSimilarity(
+                collapseVersionPhrases(entry.title),
+                collapseVersionPhrases(song.title),
+            )
+        } else {
+            tokenSimilarity(stripVersionPhrases(entry.title), stripVersionPhrases(song.title))
+        }
         val artistScore = artistSimilarity(entry.artist, song)
         val songDuration = song.duration
         val durationScore = if (entry.durationSeconds != null && songDuration != null) {
@@ -672,7 +933,7 @@ object PlaylistTrackMatcher {
         } else {
             0.0
         }
-        val versionPenalty = versionPenalty(entry.title, song.title)
+        val versionPenalty = if (applyHardCap) versionPenalty(entry.title, song.title) else 0.0
         // A source with no artist (title-only CSV, local-path M3U) can
         // never reach 0.70 on the 0.68 title weight alone; renormalize
         // to the title instead of failing every such track.
@@ -699,7 +960,16 @@ object PlaylistTrackMatcher {
         } else {
             minOf(cappedBase + albumBonus, ACCEPT_THRESHOLD - 0.001)
         }
-        return withAlbum.coerceIn(0.0, 1.05)
+        val score = withAlbum.coerceIn(0.0, 1.05)
+        // A wrong-version candidate can never reach the accept bar on
+        // score alone, however exact its title, artist, and duration are:
+        // 1.0 + 0.12 duration bonus - 0.4 capped penalty used to pass at
+        // 0.72 for a slowed+reverb upload of an original track.
+        return if (applyHardCap && isHardVersionMismatch(entry.title, song.title)) {
+            minOf(score, ACCEPT_THRESHOLD - 0.01)
+        } else {
+            score
+        }
     }
 
     private val VERSION_PHRASES = listOf(
@@ -707,10 +977,59 @@ object PlaylistTrackMatcher {
         "remix", "acoustic", "cover", "instrumental", "8d", "reverb",
     )
 
+    /**
+     * Version families that make a candidate a different recording, not a
+     * worse match: present in exactly one of source/candidate title is a
+     * hard mismatch. Families group spellings of the same treatment, so a
+     * source "Slowed Down" still matches a candidate "slowed + reverb",
+     * while an original never matches either. Live/remix/acoustic stay
+     * soft penalties: they can be legitimate alternate releases.
+     */
+    private val HARD_VERSION_FAMILIES = listOf(
+        listOf("slowed down", "slowed", "reverb"),
+        listOf("sped up", "speed up", "nightcore"),
+        listOf("karaoke"),
+        listOf("cover"),
+        listOf("instrumental"),
+        listOf("8d audio", "8d"),
+    )
+
+    private fun isHardVersionMismatch(sourceTitle: String, candidateTitle: String): Boolean {
+        val source = " " + normalize(sourceTitle) + " "
+        val candidate = " " + normalize(candidateTitle) + " "
+        return HARD_VERSION_FAMILIES.any { family ->
+            val inSource = family.any { " $it " in source }
+            val inCandidate = family.any { " $it " in candidate }
+            inSource != inCandidate
+        }
+    }
+
     private fun collapseVersionPhrases(title: String): String {
         var result = " " + normalize(title) + " "
+        // Hard families collapse to one canonical token, so a source
+        // "Slowed Down" and a candidate "slowed + reverb" describe the
+        // same version instead of three different tokens.
+        val canonical = listOf(
+            listOf("slowed down", "slowed", "reverb") to "slowedreverb",
+            listOf("sped up", "speed up", "nightcore") to "spedup",
+            listOf("8d audio", "8d") to "8daudio",
+        )
+        for ((phrases, token) in canonical) {
+            for (phrase in phrases.sortedByDescending { it.length }) {
+                result = result.replace(" $phrase ", " $token ")
+            }
+        }
         for (phrase in VERSION_PHRASES.sortedByDescending { it.length }) {
             result = result.replace(" $phrase ", " " + phrase.replace(" ", "") + " ")
+        }
+        return result.trim()
+    }
+
+    private fun stripVersionPhrases(title: String): String {
+        var result = " " + normalize(title) + " "
+        val phrases = VERSION_PHRASES + listOf("speed up", "8d audio", "version")
+        for (phrase in phrases.sortedByDescending { it.length }) {
+            result = result.replace(" $phrase ", " ")
         }
         return result.trim()
     }
@@ -723,7 +1042,13 @@ object PlaylistTrackMatcher {
         // token, and word boundaries keep "alive"/"discover" unpenalized.
         for (phrase in VERSION_PHRASES.sortedByDescending { it.length }) {
             val needle = " $phrase "
-            if (needle in candidate && needle !in source) {
+            // A phrase from a hard family the source already belongs to
+            // (source "Slowed Down", candidate "slowed + reverb") is the
+            // same version, not an extra one.
+            val sameFamily = HARD_VERSION_FAMILIES.any { family ->
+                phrase in family && family.any { " $it " in source }
+            }
+            if (needle in candidate && needle !in source && !sameFamily) {
                 extra++
                 candidate = candidate.replace(needle, " ")
             }
@@ -736,10 +1061,18 @@ object PlaylistTrackMatcher {
         if (sourceNames.isEmpty() || song.artists.isEmpty()) return 0.0
         // Every named source artist should be accounted for; a candidate
         // crediting only one of two collaborators scores lower than both.
+        // Video uploads credit channels ("Artist - Topic", "ArtistVEVO"),
+        // so channel suffixes are stripped before comparing.
         return sourceNames.map { name ->
-            song.artists.maxOf { tokenSimilarity(name, it.name) }
+            song.artists.maxOf { tokenSimilarity(cleanArtistName(name), cleanArtistName(it.name)) }
         }.average()
     }
+
+    private fun cleanArtistName(name: String): String =
+        name.trim()
+            .replace(Regex("\\s*-\\s*topic$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("vevo$", RegexOption.IGNORE_CASE), "")
+            .trim()
 
     private fun String.splitArtists(): List<String> =
         split(Regex("""\s*(?:,|&|\bx\b|feat\.?|ft\.?)\s*""", RegexOption.IGNORE_CASE))
@@ -761,7 +1094,9 @@ object PlaylistTrackMatcher {
                     "",
                 ),
             ).split(' ')
-                .filter { it.length > 1 }
+                // One-character tokens count: dropping them made titles
+                // like "I" or "7 Years" lose their distinguishing token.
+                .filter { it.isNotEmpty() }
                 .toSet()
 
         val a = tokens(first)

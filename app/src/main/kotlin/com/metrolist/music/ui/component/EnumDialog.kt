@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.metrolist.music.ui.theme.neoRadioButtonColors
 
 @Composable
 fun <T> EnumDialog(
@@ -46,6 +47,7 @@ fun <T> EnumDialog(
                 RadioButton(
                     selected = value == current,
                     onClick = null,
+                    colors = neoRadioButtonColors(),
                 )
 
                 Column(
@@ -53,6 +55,7 @@ fun <T> EnumDialog(
                 ) {
                     Text(
                         text = valueText(value),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (valueDescription != null) {
                         Text(

@@ -17,8 +17,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CheckboxColors
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButtonColors
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -381,6 +387,71 @@ fun neoSwitchColors(): SwitchColors {
         uncheckedTrackColor = if (darkTheme) NeoBrutalismPalette.MutedDark else NeoBrutalismPalette.Muted,
         uncheckedBorderColor = NeoBrutalismPalette.Ink,
         uncheckedIconColor = NeoBrutalismPalette.Ink,
+    )
+}
+
+/** Radio colors: the selected dot must stay visible in light theme,
+ * where the default primary yellow measures only 1.27:1 on white. */
+@Composable
+fun neoRadioButtonColors(): RadioButtonColors {
+    val darkTheme = isPagaskaDarkTheme()
+    return RadioButtonDefaults.colors(
+        selectedColor = neoPrimaryTextColor(),
+        unselectedColor = if (darkTheme) NeoBrutalismPalette.OnDarkMuted else NeoBrutalismPalette.Ink,
+        disabledSelectedColor = neoPrimaryTextColor().copy(alpha = 0.38f),
+        disabledUnselectedColor =
+            (if (darkTheme) NeoBrutalismPalette.OnDarkMuted else NeoBrutalismPalette.Ink)
+                .copy(alpha = 0.38f),
+    )
+}
+
+/** Checkbox colors: yellow box with an Ink check, Ink/cream outline. */
+@Composable
+fun neoCheckboxColors(): CheckboxColors {
+    val darkTheme = isPagaskaDarkTheme()
+    return CheckboxDefaults.colors(
+        checkedColor = NeoBrutalismPalette.Yellow,
+        uncheckedColor = if (darkTheme) NeoBrutalismPalette.OnDarkMuted else NeoBrutalismPalette.Ink,
+        checkmarkColor = NeoBrutalismPalette.Ink,
+        disabledCheckedColor = NeoBrutalismPalette.Yellow.copy(alpha = 0.38f),
+        disabledUncheckedColor =
+            (if (darkTheme) NeoBrutalismPalette.OnDarkMuted else NeoBrutalismPalette.Ink)
+                .copy(alpha = 0.38f),
+        disabledIndeterminateColor = NeoBrutalismPalette.Yellow.copy(alpha = 0.38f),
+    )
+}
+
+/**
+ * Outlined text field colors for use inside [neoTextField], which already
+ * draws the 2dp bordered panel: the field itself stays transparent with
+ * no second outline, and focus/label/cursor use the readable accent
+ * token instead of bright yellow in light theme.
+ */
+@Composable
+fun neoOutlinedTextFieldColors(): TextFieldColors {
+    val darkTheme = isPagaskaDarkTheme()
+    val text = if (darkTheme) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink
+    val muted = if (darkTheme) NeoBrutalismPalette.OnDarkMuted else Color(0xFF45443F)
+    return OutlinedTextFieldDefaults.colors(
+        focusedTextColor = text,
+        unfocusedTextColor = text,
+        disabledTextColor = text.copy(alpha = 0.38f),
+        focusedContainerColor = Color.Transparent,
+        unfocusedContainerColor = Color.Transparent,
+        disabledContainerColor = Color.Transparent,
+        cursorColor = neoPrimaryTextColor(),
+        focusedBorderColor = Color.Transparent,
+        unfocusedBorderColor = Color.Transparent,
+        disabledBorderColor = Color.Transparent,
+        focusedLabelColor = neoPrimaryTextColor(),
+        unfocusedLabelColor = muted,
+        disabledLabelColor = muted.copy(alpha = 0.38f),
+        focusedPlaceholderColor = muted,
+        unfocusedPlaceholderColor = muted,
+        focusedTrailingIconColor = muted,
+        unfocusedTrailingIconColor = muted,
+        focusedLeadingIconColor = muted,
+        unfocusedLeadingIconColor = muted,
     )
 }
 

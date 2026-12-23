@@ -26,6 +26,8 @@ import com.metrolist.music.utils.potoken.PoTokenResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -137,6 +139,244 @@ object YTPlayerUtils {
         val streamClient: String = "unknown",
         val streamClientId: String = "unknown",
     )
+
+    /**
+     * Resolved video stream for the Audio/Video toggle (Irisan 0+1).
+     * [audioUrl] is null for a muxed format (audio+video in one file);
+     * when non-null the caller must merge it with [videoUrl]
+     * (adaptive video-only + audio-only from the same response).
+     */
+    data class VideoPlaybackData(
+        val videoUrl: String,
+        val audioUrl: String?,
+        val height: Int?,
+        val qualityLabel: String?,
+        val streamExpiresInSeconds: Int,
+        val streamClient: String = "unknown",
+    )
+
+    /**
+     * Resolve a playable video stream for [videoId] through the same
+     * client/cipher/PoToken pipeline as audio playback. Quality is capped
+     * at 720p, or 480p on a metered network, to bound data use.
+     * Failure is a plain [Result.failure]; the caller stays on audio.
+     */
+    suspend fun videoResponseForPlayback(
+        videoId: String,
+        connectivityManager: ConnectivityManager,
+    ): Result<VideoPlaybackData> = runCatching {
+        val maxHeight = if (connectivityManager.isActiveNetworkMetered) 480 else 720
+        Timber.tag(TAG).d("=== VIDEO RESPONSE FOR PLAYBACK === videoId=$videoId maxHeight=$maxHeight")
+
+        val signatureTimestamp = getSignatureTimestampOrNull(videoId)
+        var poToken: PoTokenResult? = null
+        val sessionId = YouTube.visitorData
+        if (MAIN_CLIENT.useWebPoTokens && sessionId != null) {
+            try {
+                poToken = poTokenGenerator.getWebClientPoToken(videoId, sessionId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(logTag).e(e, "PoToken generation failed for video: ${e.message}")
+            }
+        }
+
+        val mainPlayerResponse = YouTube
+            .player(videoId, null, MAIN_CLIENT, signatureTimestamp.timestamp, poToken?.playerRequestPoToken)
+            .onFailure { Timber.tag(logTag).w(it, "Video metadata client failed; continuing with fallbacks") }
+            .getOrNull()
+        val wasAgeRestricted = mainPlayerResponse?.playabilityStatus.isAgeRestrictedForPlayback()
+        val isLoggedIn = YouTube.cookie != null
+
+        val allClients = fallbackStrategy.resolveClients(ContentHints())
+        val failedIds = failedStreamClients(videoId)
+        var clients = allClients.filterNot { streamClientId(it) in failedIds }
+        if (clients.isEmpty()) clients = allClients
+
+        for ((clientIndex, client) in clients.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            val disabledName = if (client.clientName == "TVHTML5_SIMPLY") "TVHTML5" else client.clientName
+            if (disabledName in disabledStreamClients) continue
+            if (client.loginRequired && !isLoggedIn) continue
+            if (client.requirePoToken && poToken == null) continue
+
+            val streamPlayerResponse = if (client == MAIN_CLIENT) {
+                mainPlayerResponse
+            } else {
+                val clientPoToken = if (client.useWebPoTokens) poToken?.playerRequestPoToken else null
+                val clientSigTimestamp = if (wasAgeRestricted) null else signatureTimestamp.timestamp
+                YouTube.player(videoId, null, client, clientSigTimestamp, clientPoToken)
+                    .onFailure { Timber.tag(logTag).e(it, "video player() FAILED for %s", client.clientName) }
+                    .getOrNull()
+            }
+            if (streamPlayerResponse?.playabilityStatus?.status != "OK") continue
+
+            val responseToUse = if (wasAgeRestricted) {
+                streamPlayerResponse
+            } else {
+                YouTube.newPipePlayer(videoId, streamPlayerResponse) ?: streamPlayerResponse
+            }
+
+            // Irisan 0 spike evidence in logcat: what this client actually offers.
+            val muxedHeights = responseToUse.streamingData?.formats
+                ?.filter { it.width != null }?.mapNotNull { it.height }?.sorted()
+            val adaptiveHeights = responseToUse.streamingData?.adaptiveFormats
+                ?.filter { it.width != null }?.mapNotNull { it.height }?.distinct()?.sorted()
+            Timber.tag(TAG).i(
+                "Video formats client=${client.clientName} videoId=$videoId " +
+                    "muxedHeights=$muxedHeights adaptiveHeights=$adaptiveHeights",
+            )
+
+            val (videoFormat, audioFormat) = findVideoFormat(responseToUse, maxHeight) ?: continue
+            val expires = streamPlayerResponse.streamingData?.expiresInSeconds ?: continue
+
+            var videoUrl = findUrlOrNull(
+                videoFormat, videoId, responseToUse,
+                skipNewPipe = wasAgeRestricted, allowAudioFallback = false,
+            ) ?: continue
+            var audioUrl = audioFormat?.let {
+                findUrlOrNull(
+                    it, videoId, responseToUse,
+                    skipNewPipe = wasAgeRestricted, allowAudioFallback = false,
+                )
+            }
+            if (audioFormat != null && audioUrl == null) continue
+
+            val needsNTransform = client.useWebPoTokens ||
+                client.clientName in listOf("WEB", "WEB_REMIX", "WEB_CREATOR", "TVHTML5")
+            if (needsNTransform) {
+                try {
+                    videoUrl = CipherDeobfuscator.transformNParamInUrl(videoUrl)
+                    audioUrl = audioUrl?.let { CipherDeobfuscator.transformNParamInUrl(it) }
+                    val pot = poToken?.streamingDataPoToken
+                    if (client.useWebPoTokens && pot != null) {
+                        fun appendPot(url: String) =
+                            url + (if ("?" in url) "&" else "?") + "pot=" + Uri.encode(pot)
+                        videoUrl = appendPot(videoUrl)
+                        audioUrl = audioUrl?.let { appendPot(it) }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Video n-transform/pot failed: ${e.message}")
+                }
+            }
+
+            // Same validation policy as audio: WEB_REMIX CDN URLs can 403 on
+            // HEAD yet serve the byte-range GET ExoPlayer makes, except
+            // UGC/podcast content which audio does validate; the last
+            // client is accepted unvalidated, also like audio.
+            val musicVideoType = streamPlayerResponse.videoDetails?.musicVideoType
+            val isUgcOrPodcast = musicVideoType == "MUSIC_VIDEO_TYPE_UGC" ||
+                musicVideoType?.contains("PODCAST") == true ||
+                musicVideoType == null
+            val skipValidation = clientIndex == clients.lastIndex ||
+                (client.clientName == "WEB_REMIX" && !isUgcOrPodcast)
+            if (!skipValidation && !validateStatus(videoUrl)) {
+                Timber.tag(logTag).d("Video stream validation failed for client: ${client.clientName}")
+                continue
+            }
+
+            Timber.tag(TAG).i(
+                "Video playback: client=${client.clientName}, videoId=$videoId, " +
+                    "itag=${videoFormat.itag}, height=${videoFormat.height}, muxed=${audioFormat == null}",
+            )
+            return@runCatching VideoPlaybackData(
+                videoUrl = videoUrl,
+                audioUrl = audioUrl,
+                height = videoFormat.height,
+                qualityLabel = videoFormat.qualityLabel,
+                streamExpiresInSeconds = expires,
+                streamClient = client.clientName,
+            )
+        }
+        throw Exception("No playable video format found")
+    }
+
+    /**
+     * Pick a video format at or below [maxHeight]. Returns the video format
+     * paired with an audio format to merge, or null audio for muxed.
+     * Muxed wins unless adaptive offers a taller picture, because a single
+     * file cannot drift out of sync.
+     */
+    private fun findVideoFormat(
+        playerResponse: PlayerResponse,
+        maxHeight: Int,
+    ): Pair<PlayerResponse.StreamingData.Format, PlayerResponse.StreamingData.Format?>? {
+        val streamingData = playerResponse.streamingData ?: return null
+        val isLiveContent = playerResponse.videoDetails?.musicVideoType
+            ?.contains("LIVE", ignoreCase = true) == true
+        val expectedDurationMs = if (isLiveContent) {
+            null
+        } else {
+            playerResponse.videoDetails?.lengthSeconds?.toLongOrNull()
+                ?.takeIf { it > 0 }?.times(1000)
+        }
+        fun isFullLength(format: PlayerResponse.StreamingData.Format): Boolean {
+            val approxMs = format.approxDurationMs?.toLongOrNull()
+            return approxMs == null || expectedDurationMs == null ||
+                approxMs * 2 >= expectedDurationMs
+        }
+        fun codecScore(mimeType: String): Int = when {
+            mimeType.contains("avc1", ignoreCase = true) -> 2
+            mimeType.contains("vp9", ignoreCase = true) ||
+                mimeType.contains("vp09", ignoreCase = true) -> 1
+            else -> 0
+        }
+
+        val muxed = streamingData.formats.orEmpty()
+            .filter { format ->
+                format.width != null &&
+                    (minOf(format.width ?: Int.MAX_VALUE, format.height ?: Int.MAX_VALUE)) <= maxHeight &&
+                    format.mimeType.startsWith("video/") &&
+                    format.mimeType.contains("mp4a", ignoreCase = true) &&
+                    isFullLength(format)
+            }
+            .maxWithOrNull(
+                compareBy<PlayerResponse.StreamingData.Format> { it.height ?: 0 }
+                    .thenBy { codecScore(it.mimeType) }
+                    .thenBy { it.bitrate },
+            )
+
+        val adaptiveCandidates = streamingData.adaptiveFormats
+            .filter { format ->
+                format.width != null &&
+                    (minOf(format.width ?: Int.MAX_VALUE, format.height ?: Int.MAX_VALUE)) <= maxHeight &&
+                    format.mimeType.startsWith("video/") &&
+                    isFullLength(format)
+            }
+        // AVC decodes everywhere; a taller AV1/VP9 that the phone cannot
+        // decode is worse than a shorter AVC that plays.
+        val adaptiveVideo = adaptiveCandidates
+            .filter { codecScore(it.mimeType) == 2 }
+            .ifEmpty { adaptiveCandidates }
+            .maxWithOrNull(
+                compareBy<PlayerResponse.StreamingData.Format> { it.height ?: 0 }
+                    .thenBy { codecScore(it.mimeType) }
+                    .thenBy { it.bitrate },
+            )
+        val adaptiveAudio = streamingData.adaptiveFormats
+            .filter { it.isAudio && it.isOriginal && isFullLength(it) }
+            .let { candidates ->
+                candidates.filter { it.bitrate <= 160_000 }
+                    .maxWithOrNull(
+                        compareBy<PlayerResponse.StreamingData.Format> {
+                            if (it.mimeType.contains("mp4a", ignoreCase = true)) 1 else 0
+                        }.thenBy { it.bitrate },
+                    ) ?: candidates.minByOrNull { it.bitrate }
+            }
+
+        return when {
+            muxed != null &&
+                (adaptiveVideo == null || (muxed.height ?: 0) >= (adaptiveVideo.height ?: 0)) ->
+                muxed to null
+            adaptiveVideo != null && adaptiveAudio != null ->
+                adaptiveVideo to adaptiveAudio
+            muxed != null -> muxed to null
+            else -> null
+        }
+    }
+
     /**
      * Custom player response intended to use for playback.
      * Metadata like audioConfig and videoDetails are from [MAIN_CLIENT].
@@ -789,7 +1029,8 @@ object YTPlayerUtils {
         format: PlayerResponse.StreamingData.Format,
         videoId: String,
         playerResponse: PlayerResponse,
-        skipNewPipe: Boolean = false
+        skipNewPipe: Boolean = false,
+        allowAudioFallback: Boolean = true
     ): String? {
         Timber.tag(logTag).d("Finding stream URL for format: ${format.mimeType}, videoId: $videoId, skipNewPipe: $skipNewPipe")
 
@@ -837,7 +1078,9 @@ object YTPlayerUtils {
                 return streamUrl
             }
 
-            // If exact itag not found, try to find any audio stream
+            // If exact itag not found, try to find any audio stream.
+            // Video resolution opts out: an audio URL is not a video.
+            if (!allowAudioFallback) return null
             val audioStream = streamUrls.find { urlPair ->
                 playerResponse.streamingData?.adaptiveFormats?.any {
                     it.itag == urlPair.first && it.isAudio

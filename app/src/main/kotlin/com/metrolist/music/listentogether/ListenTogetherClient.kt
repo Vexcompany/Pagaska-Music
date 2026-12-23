@@ -852,14 +852,14 @@ class ListenTogetherClient
 
         /**
          * Host step one: sync the server profile best-effort (see
-         * ServerProfile; a network failure never blocks the room
-         * and falls back to the legacy data-URL avatar, while a
-         * photo the server rejected sends only the logo marker),
-         * then POST /rooms {username, avatar?, user_id} creates the
-         * room and returns its code plus the host session token.
-         * The anonymous user_id lets the server attach the stored
-         * profile; the avatar field is omitted when that profile
-         * already covers this phone. Step two is opening the room
+         * ServerProfile; a failure never blocks the room, it just
+         * shows the logo — an unchecked photo never enters a room),
+         * then POST /rooms {username, avatar?, user_id} with the
+         * X-Owner-Secret header creates the room and returns its
+         * code plus the host session token. The user id + secret
+         * let the server attach the stored profile; the avatar
+         * field is omitted when that profile already covers this
+         * phone. Step two is opening the room
          * socket with that token; the server's `reconnected`
          * message then confirms membership and is reported to the
          * UI as RoomCreated (see handleMessage).
@@ -888,7 +888,8 @@ class ListenTogetherClient
                 // The user may have cancelled while syncing; do not
                 // create an orphan room behind their back.
                 if (pendingAction !is PendingAction.CreateRoom) return@launch
-                val persistentUserId = LocalProfile.userId(context)
+                val anonymousUserId = LocalProfile.userId(context)
+                val ownerSecret = LocalProfile.ownerSecret(context)
                 val result =
                     runCatching {
                         fun postRoom(avatar: String?) =
@@ -897,8 +898,8 @@ class ListenTogetherClient
                                     buildJsonObject {
                                         put("username", username)
                                         avatar?.let { put("avatar", it) }
-                                        if (persistentUserId.isNotEmpty()) {
-                                            put("user_id", persistentUserId)
+                                        if (anonymousUserId.isNotEmpty()) {
+                                            put("user_id", anonymousUserId)
                                         }
                                     }.toString()
                                         .toRequestBody("application/json".toMediaType())
@@ -907,7 +908,11 @@ class ListenTogetherClient
                                         .Builder()
                                         .url("$baseUrl/rooms")
                                         .header("User-Agent", context.packageName)
-                                        .post(body)
+                                        .apply {
+                                            if (ownerSecret.isNotEmpty()) {
+                                                header("X-Owner-Secret", ownerSecret)
+                                            }
+                                        }.post(body)
                                         .build()
                                 client.newCall(request).execute().use { response ->
                                     val text = response.body?.string().orEmpty()
@@ -982,12 +987,11 @@ class ListenTogetherClient
 
         /**
          * Opens the room socket as a new guest asking to join.
-         * The server profile syncs best-effort first (network
-         * failure falls back to the legacy data-URL avatar; a
-         * rejected photo sends only the logo marker), then the
-         * socket carries `X-Username` plus `X-User-Id` (the
-         * anonymous persistent id) so the server can attach the
-         * stored profile to the join request.
+         * The server profile syncs best-effort first (any failure
+         * just shows the logo; an unchecked photo never enters a
+         * room), then the socket carries `X-Username` plus
+         * `X-User-Id` and `X-Owner-Secret` so the server can
+         * attach the stored profile to the join request.
          */
         private fun openGuestSocket(
             roomCode: String,
@@ -1014,11 +1018,15 @@ class ListenTogetherClient
                 // open a socket the user no longer asked for.
                 val pending = pendingAction as? PendingAction.JoinRoom
                 if (pending == null || pending.roomCode != roomCode) return@launch
-                val persistentUserId = LocalProfile.userId(context)
+                val anonymousUserId = LocalProfile.userId(context)
+                val ownerSecret = LocalProfile.ownerSecret(context)
                 openRoomSocket(roomCode, avatarOnOpen = syncOutcome.roomAvatarField) { builder ->
                     builder.header("X-Username", encodeGuestUsernameHeader(username))
-                    if (persistentUserId.isNotEmpty()) {
-                        builder.header("X-User-Id", persistentUserId)
+                    if (anonymousUserId.isNotEmpty()) {
+                        builder.header("X-User-Id", anonymousUserId)
+                    }
+                    if (ownerSecret.isNotEmpty()) {
+                        builder.header("X-Owner-Secret", ownerSecret)
                     }
                 }
             }
@@ -1119,14 +1127,12 @@ class ListenTogetherClient
 
         /**
          * Sends this phone's legacy avatar field to the room as
-         * `set_avatar` (guest fallback path; the host sends it in
-         * the POST /rooms body instead): a small copy of the
-         * custom profile photo when the profile sync failed, or
-         * the default-logo marker while there is no custom photo
-         * or the server rejected it — never the logo as an image,
-         * and never a rejected photo. When the server profile
-         * covers this guest, nothing is sent here at all. The
-         * socket is passed in directly so this cannot race the
+         * `set_avatar` (guest path; the host sends it in the
+         * POST /rooms body instead): only the default-logo marker
+         * while there is no checked server photo — never the logo
+         * as an image, and never a photo data URL. When the server
+         * profile covers this guest, nothing is sent here at all.
+         * The socket is passed in directly so this cannot race the
          * `webSocket` field assignment.
          */
         private fun sendOwnAvatar(
@@ -1726,9 +1732,9 @@ class ListenTogetherClient
                                                         username = payload.username,
                                                         isConnected = true,
                                                         avatar = payload.avatar ?: user.avatar,
-                                                        persistentUserId =
-                                                            payload.persistentUserId
-                                                                ?: user.persistentUserId,
+                                                        publicId =
+                                                            payload.publicId
+                                                                ?: user.publicId,
                                                         avatarUrl =
                                                             payload.avatarUrl ?: user.avatarUrl,
                                                         avatarKind =
@@ -1748,7 +1754,7 @@ class ListenTogetherClient
                                                     payload.username,
                                                     false,
                                                     avatar = payload.avatar,
-                                                    persistentUserId = payload.persistentUserId,
+                                                    publicId = payload.publicId,
                                                     avatarUrl = payload.avatarUrl,
                                                     avatarKind = payload.avatarKind,
                                                 ),
@@ -2158,9 +2164,9 @@ class ListenTogetherClient
                                             if (user.userId == payload.userId) {
                                                 user.copy(
                                                     avatar = payload.avatar,
-                                                    persistentUserId =
-                                                        payload.persistentUserId
-                                                            ?: user.persistentUserId,
+                                                    publicId =
+                                                        payload.publicId
+                                                            ?: user.publicId,
                                                     avatarUrl = payload.avatarUrl,
                                                     avatarKind = payload.avatarKind,
                                                 )
@@ -2174,9 +2180,9 @@ class ListenTogetherClient
                                     if (request.userId == payload.userId) {
                                         request.copy(
                                             avatar = payload.avatar,
-                                            persistentUserId =
-                                                payload.persistentUserId
-                                                    ?: request.persistentUserId,
+                                            publicId =
+                                                payload.publicId
+                                                    ?: request.publicId,
                                             avatarUrl = payload.avatarUrl,
                                             avatarKind = payload.avatarKind,
                                         )

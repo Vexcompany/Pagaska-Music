@@ -5,7 +5,10 @@
 
 package com.metrolist.music.ui.screens.settings
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,9 +67,24 @@ import com.metrolist.music.ui.component.TextFieldDialog
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.ui.theme.neoPrimaryTextColor
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun AiSettings(navController: NavController) {
+fun AiSettings(
+    navController: NavController,
+    highlight: String? = null,
+) {
+    // Top Feature deep link (lyrics language): scroll to the translation
+    // group and mark the target-language row yellow for a few seconds.
+    var highlightActive by remember(highlight) { mutableStateOf(highlight != null) }
+    val lyricsLanguageHighlightRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(highlight) {
+        if (highlight == "lyrics_language") {
+            kotlinx.coroutines.delay(350)
+            lyricsLanguageHighlightRequester.bringIntoView()
+            kotlinx.coroutines.delay(4500)
+            highlightActive = false
+        }
+    }
     var aiProvider by rememberPreference(AiProviderKey, "OpenRouter")
     var openRouterApiKey by rememberPreference(OpenRouterApiKey, "")
     var openRouterBaseUrl by rememberPreference(OpenRouterBaseUrlKey, "https://openrouter.ai/api/v1/chat/completions")
@@ -588,6 +608,7 @@ fun AiSettings(navController: NavController) {
         Spacer(modifier = Modifier.height(27.dp))
 
         Material3SettingsGroup(
+            modifier = Modifier.bringIntoViewRequester(lyricsLanguageHighlightRequester),
             title = stringResource(R.string.ai_translation_mode),
             items =
                 buildList {
@@ -638,6 +659,7 @@ fun AiSettings(navController: NavController) {
                     }
                     add(
                         Material3SettingsItem(
+                            isHighlighted = highlightActive && highlight == "lyrics_language",
                             icon = painterResource(R.drawable.language),
                             title = { Text(stringResource(R.string.ai_target_language)) },
                             description = { Text(LanguageCodeToName[translateLanguage] ?: translateLanguage) },

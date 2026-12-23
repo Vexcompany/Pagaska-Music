@@ -570,6 +570,7 @@ fun PlayerMenu(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(24.dp),
                                             strokeWidth = 2.dp,
+                                            color = neoPrimaryTextColor(),
                                         )
                                     },
                                     onClick = {
@@ -1290,7 +1291,7 @@ fun ListenTogetherDialog(
                             Text(
                                 text = stringResource(R.string.transfer_ownership_desc),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
                     }
@@ -1449,7 +1450,7 @@ fun ListenTogetherDialog(
                         Spacer(modifier = Modifier.height(12.dp))
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = neoPrimaryTextColor(),
                         )
                     }
 
@@ -2088,7 +2089,7 @@ fun ListenTogetherDialog(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = neoPrimaryTextColor(),
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(

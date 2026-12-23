@@ -248,6 +248,27 @@ fun PrivacySettings(
                 )
             )
         )
+        Spacer(modifier = Modifier.height(27.dp))
+
+        // The Listen Together server profile and its consent live
+        // in My Profile, including "Stop sharing" (revoke consent +
+        // delete the server copy + go local-only).
+        Material3SettingsGroup(
+            title = "Pagaska server profile",
+            items = listOf(
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.account),
+                    title = { Text("My Profile and sharing consent") },
+                    description = {
+                        Text(
+                            "See what name/photo the server holds, delete it, " +
+                                "or stop sharing and go local-only.",
+                        )
+                    },
+                    onClick = { navController.navigate("profile") },
+                ),
+            ),
+        )
         Spacer(modifier = Modifier.height(16.dp))
     }
 

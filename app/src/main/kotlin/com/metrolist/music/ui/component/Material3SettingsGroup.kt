@@ -50,10 +50,11 @@ import com.metrolist.music.ui.theme.neoPrimaryTextColor
 fun Material3SettingsGroup(
     title: String? = null,
     items: List<Material3SettingsItem>,
-    useLowContrast: Boolean = false
+    useLowContrast: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
     ) {
         // Section title
@@ -77,11 +78,15 @@ fun Material3SettingsGroup(
                         .fillMaxWidth()
                         .animateContentSize()
                         .neoCard(
-                            surface = if (useLowContrast) {
-                                if (isPagaskaDarkTheme()) NeoBrutalismPalette.MutedDark else NeoBrutalismPalette.Muted
-                            } else {
-                                null
+                            surface = when {
+                                // Temporary Top Feature highlight: solid
+                                // yellow in both themes, Ink text (row).
+                                item.isHighlighted -> NeoBrutalismPalette.Yellow
+                                useLowContrast ->
+                                    if (isPagaskaDarkTheme()) NeoBrutalismPalette.MutedDark else NeoBrutalismPalette.Muted
+                                else -> null
                             },
+                            outline = if (item.isHighlighted) NeoBrutalismPalette.Ink else null,
                         ),
                     shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                     colors = CardDefaults.cardColors(
@@ -123,13 +128,19 @@ private fun Material3SettingsItemRow(
                     .size(40.dp)
                     .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                     .background(
-                        MaterialTheme.colorScheme.primary.copy(
-                            alpha = if (item.isHighlighted) 0.15f else 0.1f
-                        )
+                        if (item.isHighlighted) {
+                            NeoBrutalismPalette.Panel
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                        }
                     )
                     .border(
-                        width = 1.dp,
-                        color = neoPrimaryTextColor(),
+                        width = if (item.isHighlighted) NeoBrutalismMetrics.Border else 1.dp,
+                        color = if (item.isHighlighted) {
+                            NeoBrutalismPalette.Ink
+                        } else {
+                            neoPrimaryTextColor()
+                        },
                         shape = RoundedCornerShape(NeoBrutalismMetrics.Corner),
                     ),
                 contentAlignment = Alignment.Center
@@ -145,12 +156,12 @@ private fun Material3SettingsItemRow(
                         Icon(
                             painter = item.icon,
                             contentDescription = null,
-                            tint = if (!item.enabled)
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            else if (item.isHighlighted)
-                                neoPrimaryTextColor()
-                            else
-                                neoPrimaryTextColor(),
+                            tint = when {
+                                !item.enabled ->
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                item.isHighlighted -> NeoBrutalismPalette.Ink
+                                else -> neoPrimaryTextColor()
+                            },
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -158,12 +169,12 @@ private fun Material3SettingsItemRow(
                     Icon(
                         painter = item.icon,
                         contentDescription = null,
-                        tint = if (!item.enabled)
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                        else if (item.isHighlighted)
-                            neoPrimaryTextColor()
-                        else
-                            neoPrimaryTextColor(),
+                        tint = when {
+                            !item.enabled ->
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            item.isHighlighted -> NeoBrutalismPalette.Ink
+                            else -> neoPrimaryTextColor()
+                        },
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -179,10 +190,12 @@ private fun Material3SettingsItemRow(
             // Title content
             ProvideTextStyle(
                 MaterialTheme.typography.titleMedium.copy(
-                    color = if (!item.enabled) 
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    else
-                        MaterialTheme.colorScheme.onSurface
+                    color = when {
+                        !item.enabled ->
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        item.isHighlighted -> NeoBrutalismPalette.Ink
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
                 )
             ) {
                 item.title()
@@ -193,10 +206,12 @@ private fun Material3SettingsItemRow(
                 Spacer(modifier = Modifier.height(2.dp))
                 ProvideTextStyle(
                     MaterialTheme.typography.bodyMedium.copy(
-                        color = if (!item.enabled)
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                        else
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        color = when {
+                            !item.enabled ->
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            item.isHighlighted -> NeoBrutalismPalette.Ink
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                 ) {
                     desc()
@@ -207,7 +222,15 @@ private fun Material3SettingsItemRow(
         // Trailing content
         item.trailingContent?.let { trailing ->
             Spacer(modifier = Modifier.width(8.dp))
-            trailing()
+            if (item.isHighlighted) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides NeoBrutalismPalette.Ink,
+                ) {
+                    trailing()
+                }
+            } else {
+                trailing()
+            }
         }
     }
 }

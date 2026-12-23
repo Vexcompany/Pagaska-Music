@@ -89,6 +89,9 @@ class LockScreenActivity : ComponentActivity() {
     // handed to Compose is state.
     private var playerConnection: PlayerConnection? = null
     private var playerConnectionSnapshot by mutableStateOf<PlayerConnection?>(null)
+    // Live background mode for the placeholder; refreshed every time the
+    // activity comes forward (see applyBackgroundWindow).
+    private var backgroundModeSnapshot by mutableStateOf(LockScreenBackgroundMode.BLACK)
     private var isServiceBound = false
 
     private val serviceConnection =
@@ -118,19 +121,13 @@ class LockScreenActivity : ComponentActivity() {
         setTurnScreenOn(false)
 
         // Wallpaper background: transparent window + FLAG_SHOW_WALLPAPER
-        // lets the system lock screen wallpaper show through. Reading the
-        // preference here (runBlocking DataStore get, same pattern as
-        // MusicService) because the window flags must be set before
-        // setContent. Any failure falls back to the plain dark window.
-        val backgroundMode =
-            runCatching {
-                dataStore[LockScreenBackgroundKey]
-                    .toEnum(LockScreenBackgroundMode.BLACK)
-            }.getOrDefault(LockScreenBackgroundMode.BLACK)
-        if (backgroundMode == LockScreenBackgroundMode.WALLPAPER) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
-        }
+        // lets the system lock screen wallpaper show through. The flags
+        // must be set before setContent, and re-applied on every later
+        // appearance: this activity is singleInstance, so without that a
+        // mode change in settings would leave a stale window (wallpaper
+        // never showing, or showing after switching back to black) until
+        // the process died.
+        applyBackgroundWindow()
 
         LockScreenLauncher.setActivity(this)
 
@@ -148,7 +145,7 @@ class LockScreenActivity : ComponentActivity() {
                             Modifier
                                 .fillMaxSize()
                                 .background(
-                                    if (backgroundMode == LockScreenBackgroundMode.WALLPAPER) {
+                                    if (backgroundModeSnapshot == LockScreenBackgroundMode.WALLPAPER) {
                                         Color.Transparent
                                     } else {
                                         Color(0xFF121212)
@@ -182,8 +179,36 @@ class LockScreenActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyBackgroundWindow()
+    }
+
+    /**
+     * Reads the background-mode preference (DataStore get, same pattern
+     * as MusicService) and makes the window match it right now. Any
+     * failure falls back to the plain dark window.
+     */
+    private fun applyBackgroundWindow() {
+        val backgroundMode =
+            runCatching {
+                dataStore[LockScreenBackgroundKey]
+                    .toEnum(LockScreenBackgroundMode.BLACK)
+            }.getOrDefault(LockScreenBackgroundMode.BLACK)
+        backgroundModeSnapshot = backgroundMode
+        if (backgroundMode == LockScreenBackgroundMode.WALLPAPER) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(AndroidColor.parseColor("#121212")))
+        }
+    }
+
     override fun onStart() {
         super.onStart()
+        applyBackgroundWindow()
 
         // Start the playback service explicitly once so it can outlive the
         // binding, mirroring MainActivity.onStart().

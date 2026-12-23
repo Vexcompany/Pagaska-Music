@@ -12,6 +12,7 @@
 package com.metrolist.music.ui.menu
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,7 +44,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.metrolist.music.R
+import com.metrolist.music.ui.component.PagaskaFilledButton
 import com.metrolist.music.ui.component.PagaskaOutlinedButton
+import com.metrolist.music.ui.theme.NeoBrutalismMetrics
+import com.metrolist.music.ui.theme.NeoBrutalismPalette
+import com.metrolist.music.ui.theme.neoCheckboxColors
+import com.metrolist.music.ui.theme.neoChip
+import com.metrolist.music.ui.theme.neoClickable
+import com.metrolist.music.ui.theme.neoDialog
 import com.metrolist.music.utils.BridgeCsvPreview
 import com.metrolist.music.utils.CsvColumnMapping
 import com.metrolist.music.utils.PlaylistImportParser
@@ -85,8 +92,7 @@ fun CsvColumnMappingDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .neoDialog()
                 .padding(24.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -101,7 +107,7 @@ fun CsvColumnMappingDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -128,7 +134,7 @@ fun CsvColumnMappingDialog(
                                     Box(
                                         modifier = Modifier
                                             .width(120.dp)
-                                            .clip(RoundedCornerShape(4.dp))
+                                            .clip(RoundedCornerShape(NeoBrutalismMetrics.Corner))
                                             .background(
                                                 when {
                                                     rowIndex == 0 && hasHeader ->
@@ -147,7 +153,20 @@ fun CsvColumnMappingDialog(
                                         Text(
                                             text = row.getOrNull(colIndex).orEmpty().take(40),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            // Accent containers (yellow/lime/pink)
+                                            // need Ink text in both themes; the
+                                            // old onSurface was cream on yellow
+                                            // in dark theme (1.17-1.58:1).
+                                            color = if (
+                                                (rowIndex == 0 && hasHeader) ||
+                                                colIndex == titleColumnIndex ||
+                                                colIndex == artistColumnIndex ||
+                                                (colIndex == urlColumnIndex && urlColumnIndex >= 0)
+                                            ) {
+                                                NeoBrutalismPalette.Ink
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             fontFamily = FontFamily.Monospace,
@@ -168,6 +187,7 @@ fun CsvColumnMappingDialog(
                 Checkbox(
                     checked = hasHeader,
                     onCheckedChange = { hasHeader = it },
+                    colors = neoCheckboxColors(),
                 )
                 Text(
                     text = stringResource(R.string.first_row_is_header),
@@ -221,7 +241,7 @@ fun CsvColumnMappingDialog(
                 PagaskaOutlinedButton(onClick = onDismiss) {
                     Text(stringResource(R.string.cancel))
                 }
-                Button(
+                PagaskaFilledButton(
                     enabled = mappingValid,
                     onClick = { onConfirm(mapping, hasHeader) },
                 ) {
@@ -256,45 +276,48 @@ private fun ColumnSelector(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (allowNone) {
-                if (selectedIndex == -1) {
-                    Button(
-                        onClick = { onSelected(-1) },
-                        modifier = Modifier.height(36.dp),
-                    ) {
-                        Text(stringResource(R.string.none), style = MaterialTheme.typography.labelSmall)
-                    }
-                } else {
-                    PagaskaOutlinedButton(
-                        onClick = { onSelected(-1) },
-                        modifier = Modifier.height(36.dp),
-                    ) {
-                        Text(stringResource(R.string.none), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+                CsvColumnChip(
+                    label = stringResource(R.string.none),
+                    selected = selectedIndex == -1,
+                    onClick = { onSelected(-1) },
+                )
             }
             repeat(maxColumns) { index ->
-                if (selectedIndex == index) {
-                    Button(
-                        onClick = { onSelected(index) },
-                        modifier = Modifier.height(36.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.column_label, index + 1),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                } else {
-                    PagaskaOutlinedButton(
-                        onClick = { onSelected(index) },
-                        modifier = Modifier.height(36.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.column_label, index + 1),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                }
+                CsvColumnChip(
+                    label = stringResource(R.string.column_label, index + 1),
+                    selected = selectedIndex == index,
+                    onClick = { onSelected(index) },
+                )
             }
         }
+    }
+}
+
+
+/** Column choice chip: yellow Neo chip when selected, panel otherwise. */
+@Composable
+private fun CsvColumnChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .height(36.dp)
+            .neoChip(selected = selected, interactionSource = interactionSource)
+            .neoClickable(interactionSource = interactionSource, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) {
+                NeoBrutalismPalette.Ink
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
     }
 }

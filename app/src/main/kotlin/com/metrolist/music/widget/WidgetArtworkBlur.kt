@@ -6,6 +6,11 @@
 package com.metrolist.music.widget
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 
 /**
  * Cheap blurred cover-art background for widgets: downscale hard, then a few
@@ -22,7 +27,24 @@ internal fun blurredWidgetBackground(source: Bitmap): Bitmap {
         bitmap = boxBlurPass(bitmap, horizontal = true)
         bitmap = boxBlurPass(bitmap, horizontal = false)
     }
-    return bitmap
+    // Clip the corners to the panel/scrim radius so the square blur does
+    // not poke out past the rounded scrim once the scrim is thin enough
+    // for the cover colours to show.
+    val output = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(output)
+    val paint = Paint().apply {
+        isAntiAlias = true
+        isFilterBitmap = true
+        shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    }
+    val radius = 2f
+    canvas.drawRoundRect(
+        RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()),
+        radius,
+        radius,
+        paint,
+    )
+    return output
 }
 
 private fun boxBlurPass(source: Bitmap, horizontal: Boolean): Bitmap {

@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
+import java.security.SecureRandom
 import java.util.UUID
 
 /**
@@ -71,6 +72,10 @@ object LocalProfile {
     private const val KEY_PINNED_SONGS = "pinnedSongs"
     private const val KEY_DEFAULT_NAME = "defaultName"
     private const val KEY_USER_ID = "userId"
+    private const val KEY_OWNER_SECRET = "ownerSecret"
+    private const val KEY_PUBLIC_ID = "publicId"
+    private const val KEY_NSFW_CHECKED = "nsfwChecked"
+    private const val KEY_NSFW_VERDICT = "nsfwVerdict"
     private const val KEY_AVATAR_HASH = "avatarHash"
     private const val KEY_AVATAR_URL = "avatarUrl"
     private const val KEY_AVATAR_KIND = "avatarKind"
@@ -115,8 +120,16 @@ object LocalProfile {
         val bio: String,
         val pinnedSongIds: List<String> = emptyList(),
         val defaultName: String = "",
-        /** Anonymous random UUID identity for the server profile; "" until made. */
+        /** Anonymous random UUID identity for the server profile; "" until made. Never broadcast. */
         val userId: String = "",
+        /** Owner secret proving this phone owns [userId]; "" until made. Never broadcast. */
+        val ownerSecret: String = "",
+        /** Server-issued public id rooms may see; "" until first sync. */
+        val publicId: String = "",
+        /** True when the server photo check actually ran for the synced photo. */
+        val nsfwChecked: Boolean = false,
+        /** Last server photo verdict: safe/explicit/suggestive/unchecked/logo. */
+        val nsfwVerdict: String = "",
         /** Hash segment of the server avatar URL, "" when none/logo. */
         val avatarHash: String = "",
         /** Server avatar path (`/avatars/<userId>/<hash>.jpg`), "" when none. */
@@ -199,6 +212,10 @@ object LocalProfile {
                     pinnedSongIds = pinnedSongIds,
                     defaultName = defaultName,
                     userId = userId,
+                    ownerSecret = sanitizeOwnerSecret(json.optString(KEY_OWNER_SECRET)),
+                    publicId = sanitizeUserId(json.optString(KEY_PUBLIC_ID)),
+                    nsfwChecked = json.optBoolean(KEY_NSFW_CHECKED),
+                    nsfwVerdict = json.optString(KEY_NSFW_VERDICT).trim().take(32),
                     avatarHash = json.optString(KEY_AVATAR_HASH).trim().take(128),
                     avatarUrl = json.optString(KEY_AVATAR_URL).trim().take(512),
                     avatarKind = json.optString(KEY_AVATAR_KIND).trim().take(32),
@@ -302,9 +319,21 @@ object LocalProfile {
     fun grantPrivacyConsent(context: Context): String =
         synchronized(lock) {
             val existing = load(context)
+            // Legacy identity (user id but no owner secret): that id was
+            // broadcast to rooms by older versions, so it can no longer
+            // prove ownership. Rotate to a fresh id + secret; the old
+            // server mapping is abandoned and expires on the server.
+            val legacy = existing != null && existing.userId.isNotEmpty() && existing.ownerSecret.isEmpty()
             val id =
-                existing?.userId?.takeIf { it.isNotEmpty() }
-                    ?: UUID.randomUUID().toString()
+                if (legacy) {
+                    UUID.randomUUID().toString()
+                } else {
+                    existing?.userId?.takeIf { it.isNotEmpty() }
+                        ?: UUID.randomUUID().toString()
+                }
+            val secret =
+                if (legacy) newOwnerSecret()
+                else existing?.ownerSecret?.takeIf { it.isNotEmpty() } ?: newOwnerSecret()
             write(
                 context,
                 existing = existing,
@@ -313,6 +342,16 @@ object LocalProfile {
                 pinnedSongIds = existing?.pinnedSongIds.orEmpty(),
                 defaultName = existing?.defaultName.orEmpty(),
                 userId = id,
+                ownerSecret = secret,
+                publicId = if (legacy) "" else existing?.publicId.orEmpty(),
+                avatarHash = if (legacy) "" else existing?.avatarHash.orEmpty(),
+                avatarUrl = if (legacy) "" else existing?.avatarUrl.orEmpty(),
+                avatarKind = if (legacy) "" else existing?.avatarKind.orEmpty(),
+                avatarExpiresAt = if (legacy) 0L else existing?.avatarExpiresAt ?: 0L,
+                avatarContentHash = if (legacy) "" else existing?.avatarContentHash.orEmpty(),
+                syncedDisplayName = if (legacy) "" else existing?.syncedDisplayName.orEmpty(),
+                nsfwChecked = if (legacy) false else existing?.nsfwChecked ?: false,
+                nsfwVerdict = if (legacy) "" else existing?.nsfwVerdict.orEmpty(),
                 privacyConsentVersion = PRIVACY_POLICY_VERSION,
                 privacyConsentAt = System.currentTimeMillis(),
                 privacyPromptVersion = PRIVACY_POLICY_VERSION,
@@ -359,10 +398,15 @@ object LocalProfile {
     fun userId(context: Context): String =
         synchronized(lock) {
             val existing = load(context)
-            existing?.userId?.takeIf { it.isNotEmpty() }?.let { return@synchronized it }
             if ((existing?.privacyConsentVersion ?: 0) < PRIVACY_POLICY_VERSION) {
                 return@synchronized ""
             }
+            if (existing != null && existing.userId.isNotEmpty() && existing.ownerSecret.isNotEmpty()) {
+                return@synchronized existing.userId
+            }
+            // No id yet, or a legacy id without an owner secret (broadcast
+            // by older versions, so it proves nothing): mint a fresh pair
+            // and forget the old server mapping's sync state.
             val generated = UUID.randomUUID().toString()
             write(
                 context,
@@ -372,13 +416,89 @@ object LocalProfile {
                 pinnedSongIds = existing?.pinnedSongIds.orEmpty(),
                 defaultName = existing?.defaultName.orEmpty(),
                 userId = generated,
+                ownerSecret = newOwnerSecret(),
+                publicId = "",
+                avatarHash = "",
+                avatarUrl = "",
+                avatarKind = "",
+                avatarExpiresAt = 0L,
+                avatarContentHash = "",
+                syncedDisplayName = "",
+                serverNeedsSync = true,
+                nsfwChecked = false,
+                nsfwVerdict = "",
             )
             generated
         }
 
-    /** Short form of [userId] for display, e.g. `3f9a1c2e…`; "" before consent. */
-    fun shortUserId(context: Context): String =
-        userId(context).takeIf { it.isNotEmpty() }?.let { it.take(8) + "…" }.orEmpty()
+    /**
+     * The owner secret paired with [userId], sent to the server as the
+     * `X-Owner-Secret` header so only this phone can update, read, or
+     * delete its server profile or attach it to a room. The server
+     * stores only its hash. "" before consent; never shown in the UI
+     * and never broadcast to a room.
+     */
+    fun ownerSecret(context: Context): String {
+        if (userId(context).isEmpty()) return ""
+        return load(context)?.ownerSecret.orEmpty()
+    }
+
+    private fun sanitizeOwnerSecret(raw: String): String =
+        raw.trim().takeIf { it.matches(Regex("[A-Za-z0-9_-]{32,128}")) }.orEmpty()
+
+    private fun newOwnerSecret(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Short form of the server-issued public id for display, e.g.
+     * `3f9a1c2e…`; "" until the first successful sync. The secret
+     * [userId] itself is never displayed.
+     */
+    fun shortPublicId(context: Context): String =
+        load(context)?.publicId?.takeIf { it.isNotEmpty() }?.let { it.take(8) + "…" }.orEmpty()
+
+    /**
+     * Revokes Privacy & Policy consent: Listen Together and profile
+     * sync turn off, and the anonymous id + owner secret are forgotten
+     * so nothing can be re-uploaded behind the user's back. The caller
+     * deletes the server profile first (while the secret still
+     * exists). Local name, bio, photo, and pins stay untouched, and
+     * the popup does not nag again for this policy version; consent
+     * can be given again later in My Profile (a fresh identity is
+     * minted then).
+     */
+    fun revokePrivacyConsent(context: Context) {
+        synchronized(lock) {
+            val existing = load(context) ?: return
+            write(
+                context,
+                existing = existing,
+                name = existing.name,
+                bio = existing.bio,
+                pinnedSongIds = existing.pinnedSongIds,
+                defaultName = existing.defaultName,
+                userId = "",
+                ownerSecret = "",
+                publicId = "",
+                avatarHash = "",
+                avatarUrl = "",
+                avatarKind = "",
+                avatarExpiresAt = 0L,
+                avatarContentHash = "",
+                syncedDisplayName = "",
+                lastSyncedAt = 0L,
+                serverNeedsSync = false,
+                nsfwChecked = false,
+                nsfwVerdict = "",
+                privacyConsentVersion = 0,
+                privacyConsentAt = 0L,
+                privacyPromptVersion = PRIVACY_POLICY_VERSION,
+            )
+        }
+    }
 
     /**
      * Remembers a successful server sync: what the server holds now
@@ -395,6 +515,9 @@ object LocalProfile {
         avatarExpiresAt: Long,
         avatarContentHash: String,
         syncedDisplayName: String,
+        publicId: String = "",
+        nsfwChecked: Boolean = false,
+        nsfwVerdict: String = "",
     ) {
         synchronized(lock) {
             val existing = load(context) ?: return
@@ -415,6 +538,9 @@ object LocalProfile {
                 serverNeedsSync = false,
                 rejectedContentHash = "",
                 suggestiveContentHash = "",
+                publicId = publicId.ifEmpty { existing.publicId },
+                nsfwChecked = nsfwChecked,
+                nsfwVerdict = nsfwVerdict,
             )
         }
     }
@@ -446,6 +572,9 @@ object LocalProfile {
                 serverNeedsSync = true,
                 rejectedContentHash = "",
                 suggestiveContentHash = "",
+                publicId = "",
+                nsfwChecked = false,
+                nsfwVerdict = "",
             )
         }
     }
@@ -471,6 +600,8 @@ object LocalProfile {
                 pinnedSongIds = existing.pinnedSongIds,
                 defaultName = existing.defaultName,
                 rejectedContentHash = contentHash,
+                nsfwChecked = true,
+                nsfwVerdict = "explicit",
             )
         }
     }
@@ -495,6 +626,8 @@ object LocalProfile {
                 pinnedSongIds = existing.pinnedSongIds,
                 defaultName = existing.defaultName,
                 suggestiveContentHash = contentHash,
+                nsfwChecked = true,
+                nsfwVerdict = "suggestive",
             )
         }
     }
@@ -591,6 +724,10 @@ object LocalProfile {
         serverNeedsSync: Boolean = existing?.serverNeedsSync ?: false,
         rejectedContentHash: String = existing?.rejectedContentHash.orEmpty(),
         suggestiveContentHash: String = existing?.suggestiveContentHash.orEmpty(),
+        ownerSecret: String = existing?.ownerSecret.orEmpty(),
+        publicId: String = existing?.publicId.orEmpty(),
+        nsfwChecked: Boolean = existing?.nsfwChecked ?: false,
+        nsfwVerdict: String = existing?.nsfwVerdict.orEmpty(),
         privacyConsentVersion: Int = existing?.privacyConsentVersion ?: 0,
         privacyConsentAt: Long = existing?.privacyConsentAt ?: 0L,
         privacyPromptVersion: Int = existing?.privacyPromptVersion ?: 0,
@@ -613,6 +750,10 @@ object LocalProfile {
                 .put(KEY_PINNED_SONGS, JSONArray(pinnedSongIds))
                 .put(KEY_DEFAULT_NAME, defaultName)
                 .put(KEY_USER_ID, userId)
+                .put(KEY_OWNER_SECRET, ownerSecret)
+                .put(KEY_PUBLIC_ID, publicId)
+                .put(KEY_NSFW_CHECKED, nsfwChecked)
+                .put(KEY_NSFW_VERDICT, nsfwVerdict)
                 .put(KEY_AVATAR_HASH, avatarHash)
                 .put(KEY_AVATAR_URL, avatarUrl)
                 .put(KEY_AVATAR_KIND, avatarKind)
@@ -646,6 +787,10 @@ object LocalProfile {
                 pinnedSongIds = pinnedSongIds,
                 defaultName = defaultName,
                 userId = userId,
+                ownerSecret = ownerSecret,
+                publicId = publicId,
+                nsfwChecked = nsfwChecked,
+                nsfwVerdict = nsfwVerdict,
                 avatarHash = avatarHash,
                 avatarUrl = avatarUrl,
                 avatarKind = avatarKind,

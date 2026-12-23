@@ -125,10 +125,6 @@ fun NavGraphBuilder.navigationBuilder(
         MoodAndGenresScreen(navController)
     }
 
-    composable("account") {
-        AccountScreen(navController)
-    }
-
     composable("new_release") {
         NewReleaseScreen(navController)
     }
@@ -384,28 +380,90 @@ fun NavGraphBuilder.navigationBuilder(
         )
     }
 
-    composable("settings/appearance") {
-        AppearanceSettings(navController, activity, snackbarHostState)
+    composable(
+        route = "settings/appearance?highlight={highlight}",
+        arguments = listOf(
+            navArgument("highlight") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+        ),
+    ) { backStackEntry ->
+        AppearanceSettings(
+            navController,
+            activity,
+            snackbarHostState,
+            highlight = backStackEntry.arguments?.getString("highlight"),
+        )
     }
 
-    composable("settings/appearance/theme") {
-        ThemeScreen(navController)
+    composable(
+        route = "settings/appearance/theme?highlight={highlight}",
+        arguments = listOf(
+            navArgument("highlight") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+        ),
+    ) { backStackEntry ->
+        ThemeScreen(
+            navController,
+            highlight = backStackEntry.arguments?.getString("highlight"),
+        )
     }
 
-    composable("settings/content") {
-        ContentSettings(navController)
+    composable(
+        route = "settings/content?highlight={highlight}",
+        arguments = listOf(
+            navArgument("highlight") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+        ),
+    ) { backStackEntry ->
+        ContentSettings(
+            navController,
+            highlight = backStackEntry.arguments?.getString("highlight"),
+        )
     }
 
     composable("settings/content/romanization") {
         RomanizationSettings(navController)
     }
 
-    composable("settings/ai") {
-        AiSettings(navController)
+    composable(
+        route = "settings/ai?highlight={highlight}",
+        arguments = listOf(
+            navArgument("highlight") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+        ),
+    ) { backStackEntry ->
+        AiSettings(
+            navController,
+            highlight = backStackEntry.arguments?.getString("highlight"),
+        )
     }
 
-    composable("settings/player") {
-        PlayerSettings(navController)
+    composable(
+        route = "settings/player?highlight={highlight}",
+        arguments = listOf(
+            navArgument("highlight") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+        ),
+    ) { backStackEntry ->
+        PlayerSettings(
+            navController,
+            highlight = backStackEntry.arguments?.getString("highlight"),
+        )
     }
 
     composable("settings/stream_sources") {
@@ -446,10 +504,6 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("settings/about") {
         AboutScreen(navController)
-    }
-
-    composable("login") {
-        LoginScreen(navController)
     }
 
     composable("wrapped") {

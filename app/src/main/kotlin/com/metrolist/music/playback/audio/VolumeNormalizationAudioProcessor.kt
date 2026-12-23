@@ -7,7 +7,11 @@ import androidx.media3.common.util.UnstableApi
 import timber.log.Timber
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.math.tanh
 
 @UnstableApi
 @Suppress("DEPRECATION")
@@ -51,36 +55,61 @@ class VolumeNormalizationAudioProcessor : AudioProcessor {
     companion object {
         private const val TAG = "VolumeNormalizationProcessor"
 
-        // YouTube's loudness metadata is used to calculate the relative gain needed
-        // to reach the selected LUFS target. A 4 dB makeup stage is intentionally
-        // kept in the PCM processor rather than in ExoPlayer's player.volume, so it
-        // also applies when the Android device volume is already at its normal 1.0
-        // player level. This restores the headroom compensation used by Metrolist's
-        // earlier normalization implementation and avoids the custom processor
-        // making normalized playback noticeably quieter than YouTube.
-        private const val NORMALIZATION_MAKEUP_GAIN_MB = 400
+        // No hidden makeup gain: the gain computed in MusicService from the
+        // selected LUFS target is applied as-is, so "Loud (-11 dB)" really
+        // targets -11 LUFS. (This processor used to add a silent +4 dB on
+        // top, which made every level 4 dB hotter than its label: the old
+        // Balanced default effectively played at about -10 LUFS and Loud at
+        // about -7 LUFS. Anyone who wants that old Loud loudness can pick
+        // Aggressive, which is now an honest -7 LUFS.)
         private const val RAMP_DURATION_MS = 1000L
-        private const val MIN_GAIN_MB = -1000
+
+        // Safety clamp for the applied gain. The floor matches the -15 dB
+        // cut MusicService can request for very loud tracks (the old
+        // -10 dB floor silently ate part of that cut); the ceiling is a
+        // guard rail above the +6 dB boost MusicService requests at most.
+        private const val MIN_GAIN_MB = -1500
         private const val MAX_GAIN_MB = 1000
+
+        // Soft-limiter knee at -1 dBFS. Samples below the knee pass
+        // untouched; above it they are compressed smoothly toward full
+        // scale instead of being hard-clipped, so boosting a quiet track
+        // (or playing a loud master at the -11 LUFS target) squashes peaks
+        // musically rather than distorting them with a flat cut.
+        private const val LIMITER_KNEE = 0.8912509381337456 // 10^(-1/20)
 
         private val EMPTY_BUFFER: ByteBuffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
     }
 
     @Synchronized
     fun setTargetGain(gainMb: Int) {
-        val compensatedGainMb =
-            (gainMb + NORMALIZATION_MAKEUP_GAIN_MB)
-                .coerceIn(MIN_GAIN_MB, MAX_GAIN_MB)
+        val clampedGainMb = gainMb.coerceIn(MIN_GAIN_MB, MAX_GAIN_MB)
 
-        if (targetGain.targetGainMb != compensatedGainMb) {
-            val linearGain = 10.0.pow(compensatedGainMb / 2000.0)
+        if (targetGain.targetGainMb != clampedGainMb) {
+            val linearGain = 10.0.pow(clampedGainMb / 2000.0)
             rampStartLinearGain = currentGain.linearGain
             rampStartMs = SystemClock.elapsedRealtime()
-            targetGain = GainState(compensatedGainMb, linearGain)
+            targetGain = GainState(clampedGainMb, linearGain)
             Timber.tag(TAG).d(
-                "Target gain set to $gainMb mB; makeup=$NORMALIZATION_MAKEUP_GAIN_MB mB; effective=$compensatedGainMb mB (linear=$linearGain)",
+                "Target gain set to $gainMb mB; effective=$clampedGainMb mB (linear=$linearGain)",
             )
         }
+    }
+
+    /**
+     * Soft limiter for a normalized sample (full scale = 1.0). Below the
+     * -1 dBFS knee the sample is returned unchanged; above it a tanh curve
+     * bends it asymptotically toward full scale, so the output can never
+     * exceed 1.0 and peaks are compressed instead of hard-clipped. The
+     * curve's slope at the knee is 1, so there is no kink where limiting
+     * starts.
+     */
+    private fun softLimit(sample: Double): Double {
+        val magnitude = abs(sample)
+        if (magnitude <= LIMITER_KNEE) return sample
+        val headroom = 1.0 - LIMITER_KNEE
+        val limited = LIMITER_KNEE + headroom * tanh((magnitude - LIMITER_KNEE) / headroom)
+        return if (sample < 0) -limited else limited
     }
 
     /**
@@ -140,9 +169,9 @@ class VolumeNormalizationAudioProcessor : AudioProcessor {
                 repeat(sampleCount) {
                     val sample = inputBuffer.getShort()
                     val processed = if (applyGain) {
-                        (sample * gain.linearGain)
-                            .coerceIn(-32768.0, 32767.0)
-                            .toInt()
+                        (softLimit(sample * gain.linearGain / 32768.0) * 32768.0)
+                            .roundToInt()
+                            .coerceIn(-32768, 32767)
                             .toShort()
                     } else {
                         sample
@@ -159,9 +188,9 @@ class VolumeNormalizationAudioProcessor : AudioProcessor {
                     val sample = (b2 shl 16) or (b1 shl 8) or b0
 
                     val processed = if (applyGain) {
-                        (sample * gain.linearGain)
-                            .coerceIn(-8388608.0, 8388607.0)
-                            .toInt()
+                        (softLimit(sample * gain.linearGain / 8388608.0) * 8388608.0)
+                            .roundToInt()
+                            .coerceIn(-8388608, 8388607)
                     } else {
                         sample
                     }
@@ -175,9 +204,9 @@ class VolumeNormalizationAudioProcessor : AudioProcessor {
                 repeat(sampleCount) {
                     val sample = inputBuffer.getInt()
                     val processed = if (applyGain) {
-                        (sample * gain.linearGain)
-                            .coerceIn(-2147483648.0, 2147483647.0)
-                            .toLong()
+                        (softLimit(sample.toDouble() * gain.linearGain / 2147483648.0) * 2147483648.0)
+                            .roundToLong()
+                            .coerceIn(-2147483648L, 2147483647L)
                             .toInt()
                     } else {
                         sample
@@ -190,7 +219,7 @@ class VolumeNormalizationAudioProcessor : AudioProcessor {
                 repeat(sampleCount) {
                     val sample = inputBuffer.getFloat()
                     val processed = if (applyGain) {
-                        (sample * gain.linearGain.toFloat()).coerceIn(-1.0f, 1.0f)
+                        softLimit(sample.toDouble() * gain.linearGain).toFloat()
                     } else {
                         sample
                     }

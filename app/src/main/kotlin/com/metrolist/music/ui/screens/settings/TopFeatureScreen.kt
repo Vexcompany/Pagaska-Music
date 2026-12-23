@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -137,7 +138,7 @@ fun TopFeatureScreen(
             title = R.string.top_feature_island,
             description = R.string.top_feature_island_desc,
             accent = NeoBrutalismPalette.Yellow,
-            route = "settings/appearance",
+            route = "settings/appearance?highlight=island",
         ),
         TopFeature(
             icon = R.drawable.playlist_add,
@@ -158,7 +159,7 @@ fun TopFeatureScreen(
             title = R.string.top_feature_lockscreen_lyrics,
             description = R.string.top_feature_lockscreen_lyrics_desc,
             accent = NeoBrutalismPalette.Pink,
-            route = "settings/content",
+            route = "settings/content?highlight=lockscreen",
         ),
         TopFeature(
             icon = R.drawable.mic,
@@ -214,7 +215,7 @@ fun TopFeatureScreen(
             title = R.string.top_feature_alarm_sleep,
             description = R.string.top_feature_alarm_sleep_desc,
             accent = NeoBrutalismPalette.Lime,
-            route = "settings/player",
+            route = "settings/player?highlight=alarm_sleep",
         ),
         TopFeature(
             icon = R.drawable.share,
@@ -227,21 +228,21 @@ fun TopFeatureScreen(
             title = R.string.top_feature_lyrics_language,
             description = R.string.top_feature_lyrics_language_desc,
             accent = NeoBrutalismPalette.Yellow,
-            route = "settings/ai",
+            route = "settings/ai?highlight=lyrics_language",
         ),
         TopFeature(
             icon = R.drawable.lyrics,
             title = R.string.top_feature_word_lyrics,
             description = R.string.top_feature_word_lyrics_desc,
             accent = NeoBrutalismPalette.Lime,
-            route = "settings/appearance",
+            route = "settings/appearance?highlight=word_lyrics",
         ),
         TopFeature(
             icon = R.drawable.sliders,
             title = R.string.top_feature_wavy_slider,
             description = R.string.top_feature_wavy_slider_desc,
             accent = NeoBrutalismPalette.Pink,
-            route = "settings/appearance",
+            route = "settings/appearance?highlight=wavy_slider",
         ),
         TopFeature(
             icon = R.drawable.group,
@@ -255,7 +256,7 @@ fun TopFeatureScreen(
             title = R.string.top_feature_neo_brutalism,
             description = R.string.top_feature_neo_brutalism_desc,
             accent = NeoBrutalismPalette.Lime,
-            route = "settings/appearance/theme",
+            route = "settings/appearance/theme?highlight=neo_theme",
         ),
     )
 
@@ -318,6 +319,7 @@ private fun TopFeatureCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 112.dp)
             .neoPanel(interactionSource = if (clickable) interactionSource else null)
             .then(
                 if (clickable) {
@@ -361,14 +363,26 @@ private fun TopFeatureCard(
                 text = stringResource(feature.description),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // Reserve two lines so short and long descriptions
+                // produce cards of the same height.
+                minLines = 2,
             )
+            Spacer(Modifier.height(6.dp))
             if (clickable) {
-                Spacer(Modifier.height(6.dp))
                 Text(
                     text = stringResource(R.string.top_feature_open),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = neoPrimaryTextColor(),
+                )
+            } else {
+                // Not a dead card: say where the feature lives instead
+                // of looking identical to the tappable cards.
+                Text(
+                    text = "In the player",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

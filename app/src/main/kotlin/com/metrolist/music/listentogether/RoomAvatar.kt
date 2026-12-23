@@ -33,15 +33,14 @@ import kotlin.math.min
  * stored on the Pagaska server as this phone's server profile
  * (see ServerProfile); the photo copy expires after 7 days.
  * Rooms then broadcast only the participant's `avatar_url` path
- * and `avatar_kind`, and peers download that small JPEG once and
- * cache it on disk ([loadRemoteAvatar]). The older data-URL form
- * (`data:image/jpeg;base64,…`, base64 payload at most 32 KiB
- * characters) remains as the fallback when the profile sync
- * fails for network reasons — in the `avatar` field of the
- * host's `POST /rooms` body, or in a guest's `set_avatar`
- * message — and for participants on older clients. It is never
- * used to bypass a server photo rejection, and never before
- * consent.
+ * (built from their server-issued public id, never their secret
+ * identity) and `avatar_kind`, and peers download that small
+ * JPEG once and cache it on disk ([loadRemoteAvatar]). The older
+ * data-URL form is gone: a photo that has not passed the server
+ * check must never appear in a room, so data-URL avatars from
+ * older clients are neither sent nor rendered nor saved here.
+ * The data URL now exists only inside the `PUT /profile` upload
+ * itself, on its way to the server check.
  *
  * Without a custom profile photo the avatar is the Pagaska logo,
  * sent only as the exact [DEFAULT_AVATAR_MARKER] string — never as
@@ -97,6 +96,9 @@ object RoomAvatar {
 
     /** Cached participant avatars kept on disk, oldest pruned first. */
     private const val MAX_CACHED_AVATARS = 64
+
+    /** Cached participant avatars expire with the server copy: 7 days. */
+    private const val AVATAR_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
 
     /** Strict server avatar path: `/avatars/<id>/<hash>.jpg`. */
     private val AVATAR_PATH_REGEX =
@@ -160,10 +162,12 @@ object RoomAvatar {
         kind?.trim()?.lowercase() in LOGO_KINDS
 
     /**
-     * True only for a participant's custom photo — a legacy data
-     * URL, or a server `avatar_url` whose kind is not the logo.
-     * This is the one avatar kind that may be saved to the
-     * gallery; the default logo never qualifies.
+     * True only for a participant's checked custom photo: a
+     * server `avatar_url` whose kind is not the logo. A legacy
+     * data-URL avatar never qualifies — it never passed the
+     * server check, so it is neither shown nor saved. This is
+     * the one avatar kind that may be saved to the gallery; the
+     * default logo never qualifies.
      */
     fun isCustomParticipantPhoto(
         avatar: String?,
@@ -171,7 +175,7 @@ object RoomAvatar {
         avatarKind: String?,
     ): Boolean {
         if (isDefaultLogo(avatar) || isDefaultLogoKind(avatarKind)) return false
-        return isCustomPhoto(avatar) || sanitizedAvatarPath(avatarUrl) != null
+        return sanitizedAvatarPath(avatarUrl) != null
     }
 
     /**
@@ -203,12 +207,12 @@ object RoomAvatar {
             .getOrDefault("")
 
     /**
-     * This phone's avatar field for a room: a JPEG data URL of the
-     * custom profile photo, or [DEFAULT_AVATAR_MARKER] while there
-     * is no custom photo (or it cannot be read — the profile page
-     * shows the logo then too). Never throws and never returns the
-     * logo as an image: a room must still open when the photo file
-     * is damaged.
+     * This phone's avatar field for the `PUT /profile` upload: a
+     * JPEG data URL of the custom profile photo (on its way to
+     * the server check — rooms never receive this form), or
+     * [DEFAULT_AVATAR_MARKER] while there is no custom photo (or
+     * it cannot be read). Never throws and never returns the logo
+     * as an image.
      */
     fun encodeOwnAvatar(context: Context): String =
         runCatching {
@@ -267,40 +271,14 @@ object RoomAvatar {
             .getOrNull()
 
     /**
-     * Another participant's avatar, decoded within strict bounds, or
-     * null when the field is absent, oversized, not a JPEG, or has
-     * implausible dimensions. The caller owns the returned bitmap.
+     * Another participant's legacy data-URL avatar: always null.
+     * That form never passed the server photo check, so it is
+     * not rendered (or saved) anymore; checked photos arrive as
+     * `avatar_url` and load through [loadRemoteAvatar]. Kept as a
+     * function so older callers fail safe to the logo/initial.
      */
-    fun decode(raw: String?): Bitmap? =
-        runCatching {
-            val field = sanitized(raw) ?: return null
-            // The default logo is a marker, not an image: there is
-            // nothing to decode, peers render the bundled logo.
-            if (field == DEFAULT_AVATAR_MARKER) return null
-            // Contract shape is a data URL; bare base64 is accepted
-            // too so a differently-shaped sender still renders.
-            val encoded = field.removePrefix(DATA_URL_PREFIX)
-            if (encoded.length > MAX_BASE64_LENGTH) return null
-            val bytes = Base64.decode(encoded, Base64.DEFAULT)
-            if (bytes.size < 4 || bytes.size > MAX_DECODED_BYTES) return null
-            // JPEG magic: FF D8 FF. Anything else is not an avatar
-            // this protocol carries, whatever the sender claims.
-            if (bytes[0] != 0xFF.toByte() || bytes[1] != 0xD8.toByte() || bytes[2] != 0xFF.toByte()) {
-                return null
-            }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            if (bounds.outWidth > MAX_SOURCE_DIMENSION || bounds.outHeight > MAX_SOURCE_DIMENSION) {
-                return null
-            }
-            val options =
-                BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
-                }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        }.onFailure { Timber.tag("ListenTogether").w(it, "Could not decode room avatar") }
-            .getOrNull()
+    @Suppress("UNUSED_PARAMETER")
+    fun decode(raw: String?): Bitmap? = null
 
     /**
      * Another participant's server avatar, downloaded once from
@@ -322,7 +300,11 @@ object RoomAvatar {
         runCatching {
             val path = sanitizedAvatarPath(avatarPath) ?: return null
             val cacheFile = avatarCacheFile(context, path)
-            val cached = cacheFile?.takeIf { it.isFile && it.length() > 0L }
+            val cached =
+                cacheFile?.takeIf {
+                    it.isFile && it.length() > 0L &&
+                        System.currentTimeMillis() - it.lastModified() < AVATAR_CACHE_TTL_MS
+                }
             val bytes =
                 if (cached != null) {
                     cached.readBytes().takeIf { it.size <= MAX_REMOTE_BYTES }
@@ -381,14 +363,24 @@ object RoomAvatar {
         return File(File(context.cacheDir, "room_avatars"), name)
     }
 
-    /** Keeps at most [MAX_CACHED_AVATARS] cached avatars, oldest first out. */
+    /**
+     * Keeps at most [MAX_CACHED_AVATARS] cached avatars and none
+     * older than the server copy's 7-day expiry, so a participant
+     * photo does not linger on this phone after it expires or is
+     * deleted server-side.
+     */
     private fun pruneAvatarCache(dir: File?) {
+        val now = System.currentTimeMillis()
         val files =
             dir?.listFiles()?.filter { it.isFile && it.name.endsWith(".jpg") } ?: return
-        if (files.size <= MAX_CACHED_AVATARS) return
         files
+            .filter { now - it.lastModified() >= AVATAR_CACHE_TTL_MS }
+            .forEach { runCatching { it.delete() } }
+        val fresh = files.filter { now - it.lastModified() < AVATAR_CACHE_TTL_MS }
+        if (fresh.size <= MAX_CACHED_AVATARS) return
+        fresh
             .sortedBy { it.lastModified() }
-            .take(files.size - MAX_CACHED_AVATARS)
+            .take(fresh.size - MAX_CACHED_AVATARS)
             .forEach { runCatching { it.delete() } }
     }
 
@@ -415,15 +407,10 @@ object RoomAvatar {
     }
 
     /**
-     * Saves another participant's custom photo to the gallery
-     * (`Pictures/Pagaska Music`) as a JPEG. Returns false without
-     * writing anything for the default logo, an absent avatar, or
-     * any field that is not a custom-photo data URL — the bundled
-     * logo deliberately has no save path. Also false when the photo
-     * cannot be decoded or the gallery write fails (including
-     * Android versions before scoped storage, where writing to the
-     * gallery would need a broad storage permission this app does
-     * not ask for). Call from a background dispatcher.
+     * Legacy data-URL save path: always false now. An unchecked
+     * data-URL photo is neither shown nor saved; checked photos
+     * save through [saveParticipantPhotoToGallery] via their
+     * server `avatar_url`. Kept so older callers fail safe.
      */
     fun saveCustomPhotoToGallery(
         context: Context,
@@ -440,10 +427,10 @@ object RoomAvatar {
     }
 
     /**
-     * Saves a participant's custom photo to the gallery, whichever
-     * form it arrived in: a server `avatar_url` (downloaded/cached
-     * via [loadRemoteAvatar]) or a legacy data URL. Returns false
-     * without writing anything for the default logo in any form.
+     * Saves a participant's checked custom photo to the gallery
+     * from its server `avatar_url` (downloaded/cached via
+     * [loadRemoteAvatar]). Returns false without writing anything
+     * for the default logo or an unchecked legacy data URL.
      * Call from a background dispatcher.
      */
     fun saveParticipantPhotoToGallery(

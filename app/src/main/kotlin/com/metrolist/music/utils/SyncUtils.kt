@@ -14,9 +14,7 @@ import com.metrolist.innertube.models.PlaylistItem
 import com.metrolist.innertube.models.PodcastItem
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.utils.completed
-import com.metrolist.innertube.utils.parseCookieString
 import com.metrolist.lastfm.LastFM
-import com.metrolist.music.constants.InnerTubeCookieKey
 import com.metrolist.music.constants.LastFMUseSendLikes
 import com.metrolist.music.constants.LastFullSyncKey
 import com.metrolist.music.constants.SYNC_COOLDOWN
@@ -278,17 +276,10 @@ class SyncUtils @Inject constructor(
         }
     }
 
-    private suspend fun isLoggedIn(): Boolean {
-        return try {
-            val cookie = context.dataStore.data
-                .map { it[InnerTubeCookieKey] }
-                .first()
-            cookie?.let { "SAPISID" in parseCookieString(it) } ?: false
-        } catch (e: Exception) {
-            Timber.e(e, "Error checking login status")
-            false
-        }
-    }
+    // YouTube Music login is removed, so account sync never runs;
+    // every sync operation short-circuits on this. Local library
+    // data is untouched.
+    private suspend fun isLoggedIn(): Boolean = false
 
     private suspend fun <T> withRetry(
         maxRetries: Int = MAX_RETRIES,

@@ -8,9 +8,14 @@ package com.metrolist.music.ui.component
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -19,9 +24,23 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +49,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,9 +81,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -73,7 +98,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import android.text.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -92,6 +119,7 @@ import com.metrolist.music.constants.AiSystemPromptKey
 import com.metrolist.music.constants.DeeplApiKey
 import com.metrolist.music.constants.DeeplFormalityKey
 import com.metrolist.music.constants.LyricsClickKey
+import com.metrolist.music.constants.LyricsShareBackgroundSourceKey
 import com.metrolist.music.constants.LyricsRomanizeAsMainKey
 import com.metrolist.music.constants.LyricsRomanizeCyrillicByLineKey
 import com.metrolist.music.constants.LyricsRomanizeList
@@ -112,6 +140,7 @@ import com.metrolist.music.lyrics.LyricsResyncHelper
 import com.metrolist.music.lyrics.LyricsTranslationHelper
 import com.metrolist.music.lyrics.LyricsUtils.findActiveLineIndices
 import com.metrolist.music.lyrics.lyricsTextLooksSynced
+import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.ui.component.shimmer.ShimmerHost
 import com.metrolist.music.ui.component.shimmer.TextPlaceholder
 import com.metrolist.music.ui.screens.settings.LyricsPosition
@@ -127,6 +156,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
+import androidx.core.content.FileProvider
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.metrolist.music.ui.theme.neoPrimaryTextColor
@@ -318,6 +349,99 @@ fun ExperimentalLyrics(
     var showShareDialog by remember { mutableStateOf(false) }
     var showColorPickerDialog by remember { mutableStateOf(false) }
     var shareDialogData by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+
+    // Share-lyrics photo background, same as OriginalLyrics: the chosen
+    // source is remembered across shares, the photo itself is not stored.
+    // "Phone wallpaper" reuses the photo pipeline once loaded and is
+    // tracked separately from the persisted cover/photo/camera enum.
+    var shareBackgroundSource by rememberEnumPreference(
+        LyricsShareBackgroundSourceKey,
+        LyricsShareBackgroundSource.COVER,
+    )
+    var shareWallpaperSelected by remember { mutableStateOf(false) }
+    var sharePhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var sharePhotoTransform by remember { mutableStateOf(LyricsPhotoTransform()) }
+    var sharePhotoTextStyle by remember { mutableStateOf(LyricsShareTextStyle.POETIC) }
+    var sharePhotoDimAlpha by remember { mutableStateOf(0.35f) }
+    var shareCardRatio by remember { mutableStateOf(LyricsShareCardRatio.SQUARE) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    val sharePhotoFailedStr = stringResource(R.string.share_lyrics_photo_failed)
+    val shareWallpaperUnavailableStr = stringResource(R.string.share_lyrics_wallpaper_unavailable)
+
+    fun applySharePhoto(uri: Uri, deleteSourceAfter: Boolean) {
+        scope.launch {
+            val bitmap = decodeLyricsSharePhoto(context, uri)
+            if (deleteSourceAfter) {
+                pendingCameraFile?.delete()
+                pendingCameraFile = null
+            }
+            if (bitmap == null) {
+                Toast.makeText(context, sharePhotoFailedStr, Toast.LENGTH_SHORT).show()
+            } else {
+                shareWallpaperSelected = false
+                sharePhotoBitmap = bitmap
+                sharePhotoTransform = LyricsPhotoTransform()
+                sharePhotoDimAlpha =
+                    lyricsPhotoAutoDimAlpha(lyricsPhotoAverageLuminance(bitmap), sharePhotoTextStyle)
+            }
+        }
+    }
+
+    val sharePhotoPickerLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) applySharePhoto(uri, deleteSourceAfter = false)
+        }
+    val shareCameraLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val uri = pendingCameraUri
+            pendingCameraUri = null
+            if (success && uri != null) {
+                applySharePhoto(uri, deleteSourceAfter = true)
+            } else {
+                pendingCameraFile?.delete()
+                pendingCameraFile = null
+            }
+        }
+
+    fun launchSharePhotoPicker() {
+        sharePhotoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
+    }
+
+    fun launchShareCamera() {
+        runCatching {
+            val file = File(context.cacheDir, "lyrics_share_camera.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.FileProvider", file)
+            pendingCameraFile = file
+            pendingCameraUri = uri
+            shareCameraLauncher.launch(uri)
+        }.onFailure {
+            Toast.makeText(context, sharePhotoFailedStr, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Android usually guards the wallpaper bitmap behind photo
+    // permission, which Pagaska does not request; when the system
+    // refuses, say so honestly and open the photo picker instead.
+    fun loadShareWallpaper() {
+        shareWallpaperSelected = true
+        shareBackgroundSource = LyricsShareBackgroundSource.PHOTO
+        scope.launch {
+            val bitmap = ComposeToImage.loadDeviceWallpaperBitmap(context)
+            if (bitmap == null) {
+                shareWallpaperSelected = false
+                Toast.makeText(context, shareWallpaperUnavailableStr, Toast.LENGTH_LONG).show()
+                launchSharePhotoPicker()
+            } else {
+                sharePhotoBitmap = bitmap
+                sharePhotoTransform = LyricsPhotoTransform()
+                sharePhotoDimAlpha =
+                    lyricsPhotoAutoDimAlpha(lyricsPhotoAverageLuminance(bitmap), sharePhotoTextStyle)
+            }
+        }
+    }
     var isSelectionModeActive by rememberSaveable { mutableStateOf(false) }
     val selectedIndices = remember { mutableStateListOf<Int>() }
     var showMaxSelectionToast by remember { mutableStateOf(false) }
@@ -863,45 +987,441 @@ fun ExperimentalLyrics(
 
     if (showColorPickerDialog && shareDialogData != null) {
         val (txt, title, arts) = shareDialogData!!
-        LyricsColorPickerDialog(
-            txt = txt, title = title, arts = arts, thumbnailUrl = mediaMetadata?.thumbnailUrl,
-            lyricsTextPosition = lyricsTextPosition,
-            onDismiss = { showColorPickerDialog = false },
-            onShare = { bgColor, textColor, secTextColor, style ->
-                showColorPickerDialog = false
-                showProgressDialog = true
-                scope.launch {
-                    try {
-                        val image = ComposeToImage.createLyricsImage(
-                            context, mediaMetadata?.thumbnailUrl, title, arts, txt,
-                            (configuration.screenWidthDp * density.density).toInt(),
-                            (configuration.screenHeightDp * density.density).toInt(),
-                            bgColor.toArgb(),
-                            when(style) {
-                                LyricsBackgroundStyle.SOLID -> LyricsBackgroundStyle.SOLID
-                                LyricsBackgroundStyle.BLUR -> LyricsBackgroundStyle.BLUR
-                                LyricsBackgroundStyle.GRADIENT -> LyricsBackgroundStyle.GRADIENT
-                            },
-                            textColor.toArgb(), secTextColor.toArgb(),
-                            when (lyricsTextPosition) {
-                                LyricsPosition.LEFT -> Layout.Alignment.ALIGN_NORMAL
-                                LyricsPosition.CENTER -> Layout.Alignment.ALIGN_CENTER
-                                else -> Layout.Alignment.ALIGN_OPPOSITE
-                            }
+        // Share-as-image dialog with the background choice at the top,
+        // always visible: song cover, phone wallpaper, your own photo,
+        // or camera. This is the same choice OriginalLyrics offers; it
+        // used to be missing here, so the default lyrics mode could not
+        // share lyrics over a photo at all.
+        var previewBackgroundStyle by remember { mutableStateOf(LyricsBackgroundStyle.SOLID) }
+        var previewBackgroundColor by remember { mutableStateOf(Color(0xFF242424)) }
+        val previewTextColor =
+            if (previewBackgroundColor.luminance() > 0.5f) Color(0xFF141414) else Color.White
+        val lyricsTextAlign =
+            when (lyricsTextPosition) {
+                LyricsPosition.LEFT -> TextAlign.Left
+                LyricsPosition.CENTER -> TextAlign.Center
+                LyricsPosition.RIGHT -> TextAlign.Right
+            }
+
+        fun exportLyricsImage(saveToGallery: Boolean) {
+            if (shareBackgroundSource != LyricsShareBackgroundSource.COVER && sharePhotoBitmap == null) {
+                Toast.makeText(context, sharePhotoFailedStr, Toast.LENGTH_SHORT).show()
+                return
+            }
+            showColorPickerDialog = false
+            showProgressDialog = true
+            scope.launch {
+                try {
+                    val image =
+                        ComposeToImage.createLyricsImage(
+                            context = context,
+                            coverArtUrl = mediaMetadata?.thumbnailUrl,
+                            songTitle = title,
+                            artistName = arts,
+                            lyrics = txt,
+                            width = (configuration.screenWidthDp * density.density).toInt(),
+                            height = (configuration.screenHeightDp * density.density).toInt(),
+                            backgroundColor = previewBackgroundColor.toArgb(),
+                            backgroundStyle = previewBackgroundStyle,
+                            textColor = previewTextColor.toArgb(),
+                            secondaryTextColor = previewTextColor.copy(alpha = 0.7f).toArgb(),
+                            lyricsAlignment =
+                                when (lyricsTextPosition) {
+                                    LyricsPosition.LEFT -> Layout.Alignment.ALIGN_NORMAL
+                                    LyricsPosition.CENTER -> Layout.Alignment.ALIGN_CENTER
+                                    LyricsPosition.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+                                },
+                            photoBitmap =
+                                if (shareBackgroundSource == LyricsShareBackgroundSource.COVER) {
+                                    null
+                                } else {
+                                    sharePhotoBitmap
+                                },
+                            photoTransform = sharePhotoTransform,
+                            photoDimAlpha = sharePhotoDimAlpha,
+                            photoTextStyle = sharePhotoTextStyle,
+                            cardRatio = shareCardRatio,
                         )
-                        val uri = ComposeToImage.saveBitmapAsFile(context, image, "lyrics_${System.currentTimeMillis()}")
-                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "image/png"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }, context.getString(R.string.share_lyrics)))
-                    } catch (e: Exception) {
-                        Toast.makeText(context, context.getString(R.string.failed_to_create_image, e.message), Toast.LENGTH_SHORT).show()
-                    } finally {
-                        showProgressDialog = false
+                    val filename = "lyrics_${System.currentTimeMillis()}"
+                    if (saveToGallery) {
+                        ComposeToImage.saveBitmapAsFile(context, image, filename)
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.image_saved),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    } else {
+                        val uri = ComposeToImage.saveBitmapToCacheForShare(context, image, filename)
+                        context.startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "image/png"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                },
+                                context.getString(R.string.share_lyrics),
+                            ),
+                        )
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.failed_to_create_image, e.message),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } finally {
+                    showProgressDialog = false
+                }
+            }
+        }
+
+        BasicAlertDialog(onDismissRequest = { showColorPickerDialog = false }) {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.share_lyrics),
+                        style = MaterialTheme.typography.headlineSmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Background choice first, always visible (two chips
+                    // per row so labels never squeeze at 360dp).
+                    Text(
+                        text = stringResource(R.string.share_lyrics_background_source),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = shareBackgroundSource == LyricsShareBackgroundSource.COVER && !shareWallpaperSelected,
+                                onClick = {
+                                    shareWallpaperSelected = false
+                                    shareBackgroundSource = LyricsShareBackgroundSource.COVER
+                                },
+                                label = { Text(stringResource(R.string.share_lyrics_source_cover)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilterChip(
+                                selected = shareWallpaperSelected,
+                                onClick = { loadShareWallpaper() },
+                                label = { Text(stringResource(R.string.share_lyrics_source_wallpaper)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = shareBackgroundSource == LyricsShareBackgroundSource.PHOTO && !shareWallpaperSelected,
+                                onClick = {
+                                    val hadOwnPhoto = sharePhotoBitmap != null && !shareWallpaperSelected
+                                    shareWallpaperSelected = false
+                                    shareBackgroundSource = LyricsShareBackgroundSource.PHOTO
+                                    if (!hadOwnPhoto) launchSharePhotoPicker()
+                                },
+                                label = { Text(stringResource(R.string.share_lyrics_source_photo)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilterChip(
+                                selected = shareBackgroundSource == LyricsShareBackgroundSource.CAMERA && !shareWallpaperSelected,
+                                onClick = {
+                                    val hadOwnPhoto = sharePhotoBitmap != null && !shareWallpaperSelected
+                                    shareWallpaperSelected = false
+                                    shareBackgroundSource = LyricsShareBackgroundSource.CAMERA
+                                    if (!hadOwnPhoto) launchShareCamera()
+                                },
+                                label = { Text(stringResource(R.string.share_lyrics_source_camera)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.share_lyrics_card_ratio),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    ) {
+                        LyricsShareCardRatio.entries.forEach { ratio ->
+                            FilterChip(
+                                selected = shareCardRatio == ratio,
+                                onClick = {
+                                    shareCardRatio = ratio
+                                    sharePhotoBitmap?.let { bitmap ->
+                                        sharePhotoTransform =
+                                            sharePhotoTransform.clampedFor(
+                                                bitmap.width,
+                                                bitmap.height,
+                                                ratio.aspectRatio,
+                                            )
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            when (ratio) {
+                                                LyricsShareCardRatio.SQUARE -> R.string.share_lyrics_ratio_square
+                                                LyricsShareCardRatio.STORY -> R.string.share_lyrics_ratio_story
+                                            },
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
+
+                    if (shareBackgroundSource == LyricsShareBackgroundSource.COVER) {
+                        Text(
+                            text = stringResource(R.string.player_background_style),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        ) {
+                            LyricsBackgroundStyle.entries.forEach { style ->
+                                FilterChip(
+                                    selected = previewBackgroundStyle == style,
+                                    onClick = { previewBackgroundStyle = style },
+                                    label = {
+                                        Text(
+                                            stringResource(
+                                                when (style) {
+                                                    LyricsBackgroundStyle.SOLID -> R.string.player_background_solid
+                                                    LyricsBackgroundStyle.BLUR -> R.string.player_background_blur
+                                                    LyricsBackgroundStyle.GRADIENT -> R.string.gradient
+                                                },
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        val photoForPreview =
+                            if (shareBackgroundSource == LyricsShareBackgroundSource.COVER) {
+                                null
+                            } else {
+                                sharePhotoBitmap
+                            }
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth(if (shareCardRatio == LyricsShareCardRatio.STORY) 0.58f else 1f)
+                                    .aspectRatio(shareCardRatio.aspectRatio)
+                                    .padding(8.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .then(
+                                        if (photoForPreview != null) {
+                                            Modifier.pointerInput(photoForPreview, shareCardRatio) {
+                                                detectTransformGestures { _, pan, zoomChange, _ ->
+                                                    sharePhotoTransform =
+                                                        sharePhotoTransform
+                                                            .copy(
+                                                                zoom = sharePhotoTransform.zoom * zoomChange,
+                                                                offsetX = sharePhotoTransform.offsetX + pan.x / size.width,
+                                                                offsetY = sharePhotoTransform.offsetY + pan.y / size.height,
+                                                            ).clampedFor(
+                                                                photoForPreview.width,
+                                                                photoForPreview.height,
+                                                                shareCardRatio.aspectRatio,
+                                                            )
+                                                }
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                        ) {
+                            LyricsImageCard(
+                                lyricText = txt,
+                                mediaMetadata =
+                                    mediaMetadata ?: MediaMetadata(
+                                        id = "",
+                                        title = title,
+                                        artists = listOf(MediaMetadata.Artist(name = arts, id = null)),
+                                        thumbnailUrl = null,
+                                        duration = 0,
+                                    ),
+                                backgroundColor = previewBackgroundColor,
+                                backgroundStyle = previewBackgroundStyle,
+                                textColor = previewTextColor,
+                                secondaryTextColor = previewTextColor.copy(alpha = 0.7f),
+                                textAlign = lyricsTextAlign,
+                                photoBitmap = photoForPreview,
+                                photoTransform = sharePhotoTransform,
+                                photoDimAlpha = sharePhotoDimAlpha,
+                                photoTextStyle = sharePhotoTextStyle,
+                                cardRatio = shareCardRatio,
+                            )
+                        }
+                    }
+
+                    if (shareBackgroundSource != LyricsShareBackgroundSource.COVER) {
+                        if (sharePhotoBitmap == null) {
+                            PagaskaOutlinedButton(
+                                onClick = {
+                                    if (shareBackgroundSource == LyricsShareBackgroundSource.CAMERA) {
+                                        launchShareCamera()
+                                    } else {
+                                        launchSharePhotoPicker()
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (shareBackgroundSource == LyricsShareBackgroundSource.CAMERA) {
+                                            R.string.share_lyrics_take_photo
+                                        } else {
+                                            R.string.share_lyrics_choose_photo
+                                        },
+                                    ),
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = stringResource(R.string.share_lyrics_photo_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            PagaskaOutlinedButton(
+                                onClick = {
+                                    if (shareBackgroundSource == LyricsShareBackgroundSource.CAMERA && !shareWallpaperSelected) {
+                                        launchShareCamera()
+                                    } else {
+                                        launchSharePhotoPicker()
+                                    }
+                                },
+                            ) {
+                                Text(stringResource(R.string.share_lyrics_change_photo))
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.share_lyrics_text_style),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        ) {
+                            LyricsShareTextStyle.entries.forEach { style ->
+                                FilterChip(
+                                    selected = sharePhotoTextStyle == style,
+                                    onClick = {
+                                        sharePhotoTextStyle = style
+                                        sharePhotoBitmap?.let { bitmap ->
+                                            sharePhotoDimAlpha =
+                                                lyricsPhotoAutoDimAlpha(
+                                                    lyricsPhotoAverageLuminance(bitmap),
+                                                    style,
+                                                )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            stringResource(
+                                                when (style) {
+                                                    LyricsShareTextStyle.NEO_STICKER -> R.string.share_lyrics_style_neo_sticker
+                                                    LyricsShareTextStyle.POETIC -> R.string.share_lyrics_style_poetic
+                                                },
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.share_lyrics_darken_background),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Slider(
+                            value = sharePhotoDimAlpha,
+                            onValueChange = { sharePhotoDimAlpha = it },
+                            valueRange = 0f..0.85f,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.background_color),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        ) {
+                            listOf(
+                                Color(0xFF242424),
+                                Color(0xFF1F1F1F),
+                                Color(0xFF2F5D50),
+                                Color(0xFF7A3B3B),
+                                Color(0xFFE8E2D4),
+                                Color.White,
+                                Color.Black,
+                            ).forEach { color ->
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(32.dp)
+                                            .background(color, RoundedCornerShape(8.dp))
+                                            .clickable { previewBackgroundColor = color }
+                                            .border(
+                                                2.dp,
+                                                if (previewBackgroundColor == color) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    Color.Transparent
+                                                },
+                                                RoundedCornerShape(8.dp),
+                                            ),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        PagaskaOutlinedButton(
+                            onClick = { exportLyricsImage(saveToGallery = true) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.download),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.save_image))
+                        }
+                        Button(
+                            onClick = { exportLyricsImage(saveToGallery = false) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.share))
+                        }
                     }
                 }
             }
-        )
+        }
     }
 }

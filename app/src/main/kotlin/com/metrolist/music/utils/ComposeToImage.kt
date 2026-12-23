@@ -6,6 +6,7 @@
 package com.metrolist.music.utils
 
 import android.content.ContentValues
+import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -718,6 +719,30 @@ object ComposeToImage {
         return bitmap
     }
 
+    /**
+     * Best-effort read of the phone's current wallpaper as a bitmap for
+     * the share-lyrics card background. Android guards the wallpaper
+     * bitmap behind the media/storage permission on most versions, and
+     * Pagaska deliberately does not request it (the lock screen shows
+     * the wallpaper through FLAG_SHOW_WALLPAPER instead of reading it).
+     * Returns null when the system refuses, so callers can fall back to
+     * the photo picker with an honest message instead of a dead button.
+     */
+    suspend fun loadDeviceWallpaperBitmap(context: Context): Bitmap? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val drawable =
+                    WallpaperManager.getInstance(context).drawable ?: return@runCatching null
+                val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 1080
+                val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 1920
+                val scale = minOf(1f, 2160f / maxOf(width, height))
+                drawable.toBitmap(
+                    width = (width * scale).toInt().coerceAtLeast(1),
+                    height = (height * scale).toInt().coerceAtLeast(1),
+                )
+            }.getOrNull()
+        }
+
     fun saveBitmapAsFile(
         context: Context,
         bitmap: Bitmap,
@@ -736,8 +761,14 @@ object ComposeToImage {
                     contentValues,
                 ) ?: throw IllegalStateException("Failed to create new MediaStore record")
 
-            context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+            val written =
+                context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+                } ?: false
+            if (!written) {
+                // Never leave an empty gallery entry behind a success toast.
+                runCatching { context.contentResolver.delete(uri, null, null) }
+                throw IllegalStateException("Failed to write image to gallery")
             }
             uri
         } else {

@@ -179,6 +179,10 @@ enum class LoudnessLevel(
     QUIET(-19f),
 }
 
+// Default for users who never picked a loudness level. Only the fallback
+// changes: a level stored by an explicit choice always wins.
+val DefaultLoudnessLevel = LoudnessLevel.LOUD
+
 val AutoLoadMoreKey = booleanPreferencesKey("autoLoadMore")
 val AutoRadioQueueKey = booleanPreferencesKey("autoRadioQueue")
 val DisableLoadMoreWhenRepeatAllKey = booleanPreferencesKey("disableLoadMoreWhenRepeatAll")
@@ -192,6 +196,15 @@ val PreventDuplicateTracksInQueueKey = booleanPreferencesKey("preventDuplicateTr
 val CrossfadeEnabledKey = booleanPreferencesKey("crossfadeEnabled")
 val CrossfadeDurationKey = floatPreferencesKey("crossfadeDurationFloat")
 val CrossfadeGaplessKey = booleanPreferencesKey("crossfadeGapless")
+
+// Crossfade defaults for users who never touched the toggle/slider. Only the
+// fallbacks change: an explicitly stored off (or a chosen duration) always
+// wins, so nobody who turned crossfade off gets it back. The 2 second fade
+// only covers natural track transitions; the next track is preloaded earlier
+// (see MusicService) so the short fade still hides loading gaps.
+const val DefaultCrossfadeEnabled = true
+const val DefaultCrossfadeDurationSeconds = 2f
+const val DefaultCrossfadeGapless = true
 
 val MaxImageCacheSizeKey = intPreferencesKey("maxImageCacheSize")
 val MaxSongCacheSizeKey = intPreferencesKey("maxSongCacheSize")

@@ -44,6 +44,7 @@ import com.metrolist.innertube.models.MediaInfo
 import com.metrolist.music.LocalDatabase
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
+import com.metrolist.music.constants.DefaultLoudnessLevel
 import com.metrolist.music.constants.LoudnessLevel
 import com.metrolist.music.constants.LoudnessLevelKey
 import com.metrolist.music.db.entities.FormatEntity
@@ -88,7 +89,7 @@ fun ShowMediaInfo(videoId: String) {
 
     val loudnessLevel by rememberEnumPreference(
         LoudnessLevelKey,
-        defaultValue = LoudnessLevel.BALANCED
+        defaultValue = DefaultLoudnessLevel
     )
 
     val targetLufs: Float = loudnessLevel.targetLufs

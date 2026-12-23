@@ -120,7 +120,6 @@ import androidx.compose.material3.IconButton as MaterialIconButton
 import com.metrolist.music.ui.theme.NeoBrutalismPalette
 import com.metrolist.music.ui.theme.neoPrimaryTextColor
 import com.metrolist.music.ui.theme.neoSecondaryTextColor
-import com.metrolist.music.ui.theme.neoTertiaryTextColor
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -679,10 +678,13 @@ private fun ConnectionStatusCard(
                             .clip(CircleShape)
                             .background(
                                 color =
+                                    // Ink on the yellow/lime status
+                                    // containers: accent-on-accent was
+                                    // yellow-on-yellow (1.16:1).
                                     when (connectionState) {
-                                        ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primary
-                                        ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.tertiary
-                                        ConnectionState.ERROR -> MaterialTheme.colorScheme.error
+                                        ConnectionState.CONNECTED -> NeoBrutalismPalette.Ink
+                                        ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> NeoBrutalismPalette.Ink
+                                        ConnectionState.ERROR -> MaterialTheme.colorScheme.onErrorContainer
                                         ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.outline
                                     },
                             ),
@@ -700,10 +702,13 @@ private fun ConnectionStatusCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color =
+                        // Ink text on yellow/lime containers in
+                        // both themes; never accent text on its own
+                        // accent container.
                         when (connectionState) {
-                            ConnectionState.CONNECTED -> neoPrimaryTextColor()
-                            ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> neoTertiaryTextColor()
-                            ConnectionState.ERROR -> MaterialTheme.colorScheme.error
+                            ConnectionState.CONNECTED -> NeoBrutalismPalette.Ink
+                            ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> NeoBrutalismPalette.Ink
+                            ConnectionState.ERROR -> MaterialTheme.colorScheme.onErrorContainer
                             ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                 )
@@ -716,7 +721,8 @@ private fun ConnectionStatusCard(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp)),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = NeoBrutalismPalette.Ink,
+                    trackColor = NeoBrutalismPalette.Ink.copy(alpha = 0.25f),
                 )
             }
 
@@ -962,12 +968,12 @@ private fun ConnectedUsersSection(
 }
 
 /**
- * A participant's room avatar: their server profile photo
- * (`avatar_url`, downloaded once and cached, see RoomAvatar), a
- * legacy data-URL copy from older clients or a sync fallback
- * (decoded within strict bounds), the bundled Pagaska logo for
- * the default-logo marker/kind, or a Neo coloured initial when
- * there is no avatar at all (older clients). For this phone's
+ * A participant's room avatar: their checked server profile
+ * photo (`avatar_url`, downloaded once and cached, see
+ * RoomAvatar), the bundled Pagaska logo for the default-logo
+ * marker/kind, or a Neo coloured initial when there is no
+ * avatar at all. Legacy data-URL avatars are never rendered:
+ * they never passed the server photo check. For this phone's
  * own participant the local photo file wins, so our avatar shows
  * without a download and even before the server echoes it back;
  * with no custom photo our own avatar is the logo too. The logo
@@ -1006,12 +1012,10 @@ internal fun ParticipantAvatar(
 
                         isCurrentUser ->
                             RoomAvatar.ownPhotoBitmap(context)
-                                ?: RoomAvatar.decode(avatar)
                                 ?: RoomAvatar.loadRemoteAvatar(context, serverUrl, avatarUrl)
 
                         else ->
                             RoomAvatar.loadRemoteAvatar(context, serverUrl, avatarUrl)
-                                ?: RoomAvatar.decode(avatar)
                     }
                 }
         }
@@ -1098,11 +1102,11 @@ internal fun ParticipantAvatar(
 }
 
 /**
- * Save-to-gallery confirmation for a participant's custom photo,
- * whether it arrived as a server `avatar_url` or a legacy data
- * URL. Renders nothing at all unless the avatar really is a
- * custom photo: the default Pagaska logo (and an absent avatar)
- * has no save, download, or share path in a room.
+ * Save-to-gallery confirmation for a participant's checked
+ * custom photo (server `avatar_url` only). Renders nothing at
+ * all unless the avatar really is a checked custom photo: the
+ * default Pagaska logo, an absent avatar, and an unchecked
+ * legacy data URL have no save, download, or share path.
  */
 @Composable
 internal fun SaveParticipantPhotoDialog(
@@ -1215,7 +1219,10 @@ private fun UserAvatar(
                             .offset(x = 4.dp, y = 4.dp)
                             .size(20.dp),
                     shape = CircleShape,
-                    color = if (user.isHost) neoPrimaryTextColor() else MaterialTheme.colorScheme.secondary,
+                    // Filled accent badge with an ink icon: the
+                    // text-color token as fill was olive-on-ink in
+                    // the light theme.
+                    color = if (user.isHost) NeoBrutalismPalette.Yellow else NeoBrutalismPalette.Lime,
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -1227,7 +1234,7 @@ private fun UserAvatar(
                                     if (user.isHost) R.drawable.crown else R.drawable.person,
                                 ),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = NeoBrutalismPalette.Ink,
                             modifier = Modifier.size(12.dp),
                         )
                     }
@@ -1241,7 +1248,10 @@ private fun UserAvatar(
             text = user.username,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (isCurrentUser) FontWeight.Bold else FontWeight.Medium,
-            color = if (user.isHost) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            // Host name stays ink/onSurface: small yellow text on
+            // the light panel was 1.27:1. The crown badge and the
+            // Host label already mark the host.
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -1535,7 +1545,9 @@ private fun JoinCreateRoomSection(
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
+                            // Ink spinner on the yellow container,
+                            // not yellow-on-yellow.
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
@@ -1773,7 +1785,7 @@ private fun UserActionDialog(
                     Icon(
                         painter = painterResource(R.drawable.close),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.size(24.dp),
                     )
                     Spacer(modifier = Modifier.width(16.dp))
@@ -1782,12 +1794,12 @@ private fun UserActionDialog(
                             text = stringResource(R.string.kick_user),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                         Text(
                             text = stringResource(R.string.kick_user_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
                         )
                     }
                 }
@@ -1858,7 +1870,10 @@ private fun UserActionDialog(
                         Text(
                             text = stringResource(R.string.transfer_ownership_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            // onPrimaryContainer, not onSurfaceVariant:
+                            // the latter was cream-on-yellow (1.07:1)
+                            // in the dark theme.
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                         )
                     }
                 }

@@ -50,6 +50,11 @@ enum class BridgeMatchStatus(val manifestValue: String) {
     NOT_FOUND("not_found"),
     BELOW_THRESHOLD("below_threshold"),
     AMBIGUOUS("ambiguous"),
+
+    // Only a wrong-version candidate (slowed/reverb/nightcore/sped-up/
+    // karaoke/cover/instrumental) was found for a source that is not that
+    // version; rejected per track without failing the whole import.
+    VERSION_REJECTED("version_rejected"),
     FAILED_NETWORK("failed_network"),
     FAILED_RATE_LIMITED("failed_rate_limited"),
     TIMEOUT("timeout"),
@@ -58,6 +63,15 @@ enum class BridgeMatchStatus(val manifestValue: String) {
 
     val isMatched: Boolean
         get() = this == MATCHED || this == MATCHED_LINK || this == MATCHED_ISRC
+
+    /**
+     * Failures a retry can plausibly fix. Deterministic outcomes
+     * (not found, below threshold, ambiguous, wrong version, duplicate)
+     * would repeat the identical search and get the identical answer, so
+     * they are never offered or run as a retry.
+     */
+    val isRetryable: Boolean
+        get() = this == FAILED_NETWORK || this == FAILED_RATE_LIMITED || this == TIMEOUT
 }
 
 enum class BridgeMatchMethod(val manifestValue: String) {
@@ -230,9 +244,13 @@ sealed interface BridgeImportState {
         val matchedCount: Int get() = results.count { it.status.isMatched }
         val failed: List<BridgeTrackResult> get() = results.filter { !it.status.isMatched }
 
-        /** Failed tracks a retry can actually re-match (duplicates cannot). */
+        /**
+         * Failed tracks a retry can actually re-match: only transient
+         * network / rate-limit / timeout failures. Deterministic misses
+         * are not retried; the same search would answer the same way.
+         */
         val retryableFailed: List<BridgeTrackResult>
-            get() = failed.filter { it.status != BridgeMatchStatus.SKIPPED_DUPLICATE }
+            get() = failed.filter { it.status.isRetryable }
     }
 
     data class Saving(
@@ -363,16 +381,17 @@ class BridgeImportEngine {
         )
     }
 
-    /** Re-match only the tracks that did not match; matched ones are kept. */
+    /**
+     * Re-match only transient failures (network / rate-limit / timeout).
+     * Matched tracks and deterministic misses are kept as they are, so a
+     * retry never drops a reported miss or repeats a settled search.
+     */
     fun retryFailed() {
         val report = _state.value as? BridgeImportState.Report ?: return
-        val retryEntries = report.failed
-            .filter { it.status != BridgeMatchStatus.SKIPPED_DUPLICATE }
-            .map { it.entry }
+        val retryEntries = report.retryableFailed.map { it.entry }
         if (retryEntries.isEmpty()) return
-        val kept = report.results.filter {
-            it.status.isMatched || it.status == BridgeMatchStatus.SKIPPED_DUPLICATE
-        }
+        val retryIndexes = retryEntries.map { it.sourceIndex }.toSet()
+        val kept = report.results.filter { it.entry.sourceIndex !in retryIndexes }
         matchEntries(report.source, report.name, retryEntries, kept, report.destination)
     }
 

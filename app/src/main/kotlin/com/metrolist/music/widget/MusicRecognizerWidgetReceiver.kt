@@ -148,7 +148,7 @@ class MusicRecognizerWidgetReceiver : AppWidgetProvider() {
 
         // Load album art bitmap from the cached file (synchronous, already on disk)
         val albumArtBitmap = if (state == STATE_SUCCESS && coverArtPath.isNotEmpty()) {
-            try { BitmapFactory.decodeFile(coverArtPath) } catch (_: Exception) { null }
+            try { decodeWidgetArt(coverArtPath) } catch (_: Exception) { null }
         } else null
 
         widgetIds.forEach { widgetId ->
@@ -337,4 +337,31 @@ class MusicRecognizerWidgetReceiver : AppWidgetProvider() {
         const val ACTION_UPDATE_WIDGET = "com.metrolist.music.widget.recognizer.UPDATE"
         const val ACTION_RESET_STATE = "com.metrolist.music.widget.recognizer.RESET"
     }
+}
+
+/**
+ * Decode cover art capped at 192px for RemoteViews. A full-size decode
+ * can be megabytes of ARGB_8888 in one Binder transaction and get the
+ * widget rejected by the launcher; the thumbnail is only ~48dp.
+ */
+private fun decodeWidgetArt(path: String): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sampleSize = 1
+    while (bounds.outWidth / (sampleSize * 2) >= 192 && bounds.outHeight / (sampleSize * 2) >= 192) {
+        sampleSize *= 2
+    }
+    val decoded =
+        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+            ?: return null
+    val largest = maxOf(decoded.width, decoded.height)
+    if (largest <= 192) return decoded
+    val scale = 192f / largest
+    return android.graphics.Bitmap.createScaledBitmap(
+        decoded,
+        (decoded.width * scale).toInt().coerceAtLeast(1),
+        (decoded.height * scale).toInt().coerceAtLeast(1),
+        true,
+    )
 }

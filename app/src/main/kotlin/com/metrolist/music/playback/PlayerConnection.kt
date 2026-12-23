@@ -189,6 +189,11 @@ class PlayerConnection(
     val isMuted = service.isMuted
     val currentStreamClient = service.currentStreamClient
 
+    // Audio/Video toggle state (per-track, owned by MusicService).
+    val videoModeState = service.videoModeState
+    val videoModeMediaId = service.videoModeMediaId
+    val videoModeFailedMediaId = service.videoModeFailedMediaId
+
     val waitingForNetworkConnection = service.waitingForNetworkConnection
 
     // Callback to check if playback changes should be blocked (e.g., Listen Together guest)
@@ -316,6 +321,15 @@ class PlayerConnection(
 
     fun setMuted(muted: Boolean) {
         service.setMuted(muted)
+    }
+
+    fun toggleVideoMode() {
+        if (!allowInternalSync && shouldBlockPlaybackChanges?.invoke() == true) return
+        service.toggleVideoMode()
+    }
+
+    fun clearVideoModeFailure() {
+        service.clearVideoModeFailure()
     }
 
     fun toggleLibrary() {

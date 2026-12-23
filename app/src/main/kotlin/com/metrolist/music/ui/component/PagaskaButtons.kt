@@ -153,3 +153,45 @@ fun PagaskaOutlinedButton(
         content = content,
     )
 }
+
+/**
+ * Filled Pagaska button: yellow Neo surface, Ink content, 2dp border and
+ * the small hard shadow that shrinks while pressed, instead of the plain
+ * Material pill. Disabled state dims to the Material 38% treatment.
+ */
+@Composable
+fun PagaskaFilledButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    androidx.compose.material3.Button(
+        onClick = onClick,
+        modifier = modifier.neoPanel(
+            surface = NeoBrutalismPalette.Yellow,
+            outline = if (isPagaskaDarkTheme()) NeoBrutalismPalette.OnDark else NeoBrutalismPalette.Ink,
+            shadowOffset = NeoBrutalismMetrics.SmallShadowOffset,
+            pressedShadowOffset = NeoBrutalismMetrics.PressedShadowOffset,
+            interactionSource = interactionSource,
+            enabled = enabled,
+        ),
+        enabled = enabled,
+        shape = shape ?: RoundedCornerShape(NeoBrutalismMetrics.Corner),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Transparent,
+            contentColor = NeoBrutalismPalette.Ink,
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = NeoBrutalismPalette.Ink.copy(alpha = 0.38f),
+        ),
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 0.dp,
+            pressedElevation = 0.dp,
+            disabledElevation = 0.dp,
+        ),
+        interactionSource = interactionSource,
+        content = content,
+    )
+}
