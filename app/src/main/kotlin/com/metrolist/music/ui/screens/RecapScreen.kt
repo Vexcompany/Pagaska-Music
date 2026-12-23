@@ -7,7 +7,7 @@ package com.metrolist.music.ui.screens
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -2217,7 +2217,7 @@ private fun drawRecapShareBitmap(
     val width = 1080
     val height = 1350
     val bitmap = createBitmap(width, height)
-    val canvas = Canvas(bitmap)
+    val canvas = AndroidCanvas(bitmap)
     val ink = 0xFF111111.toInt()
     val paper = 0xFFFFFDF5.toInt()
     val yellow = 0xFFF5E84B.toInt()
