@@ -1375,7 +1375,7 @@
     <string name="recap_share_by">%1$s\'s recap</string>
     <!-- Share lyrics photo background + Dokter Taksaka safe fix (Dec 22 fix batch) -->
     <string name="share_lyrics_source_wallpaper">Phone wallpaper</string>
-    <string name="share_lyrics_wallpaper_unavailable">Your phone wallpaper can't be read without photo permission. Pick your own photo instead.</string>
+    <string name="share_lyrics_wallpaper_unavailable">Your phone wallpaper can\'t be read without photo permission. Pick your own photo instead.</string>
     <string name="dokter_taksaka_fix_lyrics">Fetch missing lyrics now</string>
     <string name="dokter_taksaka_fix_lyrics_desc">One tap tries to fetch lyrics for %1$d song(s) that have none yet. Nothing is deleted; duplicates, playlists, downloads, and cache are never touched.</string>
     <string name="dokter_taksaka_fixing_lyrics">Fetching lyrics… %1$d of %2$d (tap again to stop)</string>
